@@ -1,0 +1,113 @@
+# Arquitetura — Ajeita
+
+## 1. Visão geral
+
+```
+                ┌───────────────────┐        ┌──────────────────────┐
+  Android  ───► │ apps/mobile (Expo)│        │ apps/web (Next.js)   │ ◄── navegador (landing / admin)
+                └─────────┬─────────┘        └──────────┬───────────┘
+                          │ HTTPS REST /v1 + WSS        │
+                          ▼                             ▼
+                ┌──────────────────────────────────────────────────┐
+                │ apps/api — NestJS (monólito modular)             │
+                │  auth · users · professionals · catalog · search │
+                │  requests · proposals · bookings · dispatch      │
+                │  chat · notifications · payments · payouts       │
+                │  reviews · disputes · admin · audit · files      │
+                └───┬──────────────┬──────────────┬────────────────┘
+                    │              │              │
+             PostgreSQL+PostGIS   Redis         S3 (MinIO em dev)
+             (Prisma)          (filas BullMQ,  (fotos, documentos KYC
+                                cache, pub/sub   — bucket privado)
+                                socket.io)
+                    │
+      Provedores externos via adapters (sandbox até autorização):
+      SMS (OTP) · Push (Expo/FCM) · Pagamentos com split · KYC · Mapas/geocoding
+```
+
+## 2. Princípios
+
+1. **Monólito modular** primeiro: um deploy, módulos com fronteiras claras (cada módulo expõe um service público; nada de acessar tabelas de outro módulo diretamente fora do service). Extração para serviço separado só com métrica que justifique (DEC-003).
+2. **Ports & adapters para terceiros**: `SmsProvider`, `PushProvider`, `PaymentProvider`, `KycProvider`, `GeocodingProvider`, `StorageProvider`. Cada um com implementação `Fake` (dev/test) e real (sandbox → produção).
+3. **Regras de negócio puras em `@ajeita/shared`** (preço, comissão, cancelamento, máscara de contato, média bayesiana, máquina de estados do agendamento) — testáveis sem banco e reutilizadas no app.
+4. **Contrato único**: schemas zod em `@ajeita/shared` validam entrada na API e formulários no app.
+5. **Idempotência** em tudo que envolve dinheiro (chave `Idempotency-Key` + tabela de eventos de webhook processados).
+6. **Outbox/eventos de domínio** internos (EventEmitter → BullMQ) para notificações e efeitos colaterais.
+
+## 3. Monorepo
+
+```
+ajeita/
+├── apps/
+│   ├── api/           NestJS 12 — src/modules/<módulo>/{*.module,*.controller,*.service,dto}.ts
+│   ├── mobile/        Expo SDK 58 + Expo Router — app/(auth), app/(client), app/(pro)
+│   └── web/           Next.js 16 — app/(marketing), app/admin
+├── packages/
+│   ├── config/        tsconfig base/node/react-native/next + eslint flat config
+│   ├── tokens/        design tokens (TS puro) + exportação CSS variables para web
+│   ├── shared/        zod schemas, tipos, regras de negócio puras
+│   └── db/            prisma/schema.prisma, migrations, seed, client singleton
+├── infra/             docker (Dockerfile da API), scripts
+├── .github/workflows/ ci.yml
+├── docker-compose.yml
+└── turbo.json
+```
+
+## 4. API
+
+- Prefixo `/v1`. JSON. Paginação por cursor (`?cursor=&limit=`).
+- Auth: `Authorization: Bearer <access JWT>`; guard global `JwtAuthGuard` + `RolesGuard`; `@Public()` para rotas abertas.
+- Validação: `ZodValidationPipe` com schemas compartilhados.
+- Erros: filtro global → `{ error: { code, message, details? } }`.
+- Observabilidade: logger estruturado (pino) com `requestId`, sem PII; `/v1/health` (liveness) e `/v1/health/ready` (banco).
+- Rate limit: `@nestjs/throttler` (global 120 req/min/IP; auth 5 req/min/telefone).
+- WebSocket (socket.io, namespace `/rt`): salas por conversa e por agendamento; autenticação pelo mesmo JWT no handshake.
+
+### Máquina de estados do agendamento (Booking)
+```
+PENDING_PAYMENT ─pay→ CONFIRMED ─pro: on_the_way→ EN_ROUTE ─pro: start→ IN_PROGRESS ─pro: finish→ AWAITING_CONFIRMATION
+      │                  │                          │                                                  │
+      └─timeout→ EXPIRED └─cancel→ CANCELLED ←──────┘                                     client: confirm / 48h → COMPLETED
+                                                                                           client: dispute → DISPUTED → RESOLVED
+```
+Transições válidas definidas em `@ajeita/shared/booking-state` e verificadas no service.
+
+### Despacho urgente
+Job BullMQ por pedido: ondas de raio crescente; consulta PostGIS de profissionais online
+(`ST_DWithin(last_location, ponto, raio)`), envio de oferta por WebSocket + push, lock otimista no aceite
+(`UPDATE ... WHERE status = 'SEARCHING'`) para garantir aceite único.
+
+## 5. Geolocalização
+
+- Coordenadas como `geography(Point, 4326)` (PostGIS), com índice GiST.
+- Área de atendimento do profissional: ponto-base + raio em metros (MVP).
+- Consultas: "profissionais que atendem este endereço" = `ST_DWithin(base_location, :ponto, service_radius_m)`.
+- Prisma não suporta tipos geográficos nativamente → coluna `Unsupported("geography(Point,4326)")` e acesso via `$queryRaw` tipado em um repositório dedicado (`GeoRepository`).
+- Geocoding/autocomplete por provider plugável (fake em dev).
+
+## 6. Mobile
+
+- Um app, dois modos (DEC-002): grupos de rotas `(client)` e `(pro)`; modo ativo salvo localmente; alternância no perfil.
+- Estado de servidor: TanStack Query; estado local mínimo (zustand se necessário).
+- Tokens em `expo-secure-store`; refresh automático com fila de requisições.
+- Mapas: `react-native-maps` (Google Maps no Android — exige chave; fallback lista).
+- Push: `expo-notifications`. Localização: `expo-location` (foreground; background só no modo Pro online).
+- Build: EAS Build (perfil `preview` APK, `production` AAB) — publicação só com autorização.
+
+## 7. Web
+
+- Next.js App Router. `(marketing)`: landing, páginas de categoria por cidade (SEO), termos e privacidade.
+- `/admin`: autenticado (papel ADMIN/SUPPORT), consome a mesma API.
+- Estilo: CSS Modules + CSS variables geradas de `@ajeita/tokens`.
+
+## 8. Ambientes
+
+| Ambiente | Banco | Provedores |
+|---|---|---|
+| local | docker compose ou Postgres local | Fake |
+| test (CI) | serviço postgis no GitHub Actions | Fake |
+| staging | gerenciado (a definir) | Sandbox |
+| production | gerenciado, backups PITR | Reais (com autorização) |
+
+Hospedagem sugerida (não contratada — requer aprovação): API em container (Fly.io/Render/AWS ECS),
+Postgres gerenciado com PostGIS (Neon/Supabase/RDS), Redis gerenciado, S3/R2, Vercel para web.
