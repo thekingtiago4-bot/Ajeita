@@ -3,55 +3,65 @@
 Formato: **DEC-NNN — Título** · data · status · contexto → decisão → consequências.
 
 ### DEC-001 — Nome de trabalho "Ajeita"
+
 2026-11-30 · aceita (provisória)
 Contexto: o produto precisa de nome original, sem marcas existentes. Busca web rápida não encontrou app de serviços com esse nome.
 Decisão: usar "Ajeita" (de "ajeitar": arrumar, consertar) como nome e escopo npm `@ajeita/*`; `applicationId` Android `com.ajeita.app` (provisório).
 Consequências: **antes do lançamento** é obrigatório: busca formal no INPI (classes 35, 37, 42 e 45), checagem na Play Store, domínio e redes sociais. Se houver conflito, renomear é barato enquanto não publicado (concentrado em `packages/tokens/src/brand.ts`, `app.json` e textos).
 
 ### DEC-002 — Um único app Android com modos Cliente e Profissional
+
 2026-11-30 · aceita
 Contexto: Uber/iFood usam apps separados; para um lançamento enxuto, dois apps dobram custo de build, loja e manutenção.
 Decisão: um app com grupos de rota `(client)` e `(pro)` e troca de modo no perfil.
 Consequências: bundle maior; permissões de localização em segundo plano solicitadas só ao ativar o modo Pro. Reavaliar separação com > 50k profissionais ativos.
 
 ### DEC-003 — Monólito modular NestJS
+
 2026-11-30 · aceita
 Decisão: um serviço de API com módulos isolados; filas BullMQ para trabalhos assíncronos.
 Consequências: deploy simples; disciplina de fronteiras entre módulos é exigida em code review.
 
 ### DEC-004 — TypeScript 6.0.x em vez de 7.x
+
 2026-11-30 · aceita
 Contexto: TS 7.0 (compilador nativo) é o `latest` no npm, mas ferramentas que usam a API do compilador (typescript-eslint, Nest CLI, ts-jest, Next) ainda podem não suportar plenamente.
 Decisão: fixar `typescript@~6.0.3` no workspace. Reavaliar quando typescript-eslint e Expo declararem suporte oficial ao 7.
 Consequências: nenhuma funcionalidade de linguagem perdida para este projeto.
 
 ### DEC-005 — Prisma 7 estável (não 8 RC)
+
 2026-11-30 · aceita
 Contexto: a tag `latest` do Prisma aponta para `8.0.0-rc`; a última estável é 7.10.x.
 Decisão: usar Prisma 7.10.x com `@prisma/adapter-pg`. PostGIS via `Unsupported` + SQL cru em repositório dedicado.
 
 ### DEC-006 — Dinheiro em centavos inteiros + razão de partidas dobradas
+
 2026-11-30 · aceita
 Decisão: todos os valores `Int` em centavos; toda movimentação gera `LedgerEntry` balanceado.
 Consequências: conciliação simples e auditável; exige helper de formatação na UI.
 
 ### DEC-007 — Provedor de pagamento: adiado
+
 2026-11-30 · pendente
 Contexto: escolher exige contrato/credenciais (autorização humana).
 Decisão: implementar contra a interface `PaymentProvider` com adapter fake; avaliação comparativa documentada em MONETIZATION §4.
 
 ### DEC-008 — Autenticação por OTP via SMS
+
 2026-11-30 · aceita
 Contexto: público brasileiro usa majoritariamente o celular como identidade; senha aumenta atrito e suporte.
 Decisão: login sem senha via OTP; e-mail opcional para recibos. Provedor de SMS adiado (fake em dev).
 Consequências: custo por SMS; mitigar com rate limit e, no futuro, verificação via WhatsApp.
 
 ### DEC-009 — Identidade visual própria (Mata + Ocre, Bricolage + Figtree)
+
 2026-11-30 · aceita
 Decisão: paleta verde-escuro + ocre sobre neutros quentes; fontes OFL. Ver DESIGN_SYSTEM.md.
 Consequências: diferenciação clara de Uber (preto), iFood (vermelho), Airbnb (coral), GetNinjas (azul/laranja).
 
 ### DEC-010 — Ambiente de desenvolvimento sem Docker daemon
+
 2026-11-30 · aceita
 Contexto: no ambiente de nuvem do Claude o daemon Docker não está ativo.
 Decisão: `docker-compose.yml` é mantido para desenvolvedores; aqui usamos PostgreSQL 16 + PostGIS instalados localmente. CI usa o serviço `postgis/postgis`.

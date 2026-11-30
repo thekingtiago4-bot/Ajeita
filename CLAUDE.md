@@ -34,16 +34,16 @@ Lançamento inicial: **Android**, uma cidade-piloto, depois expansão. Detalhes 
 
 ## 4. Stack (obrigatória)
 
-| Camada | Tecnologia |
-|---|---|
-| Linguagem | TypeScript **strict** (TS 6.0.x — ver DEC-004) |
-| Mobile | React Native + Expo (SDK 58) + Expo Router |
-| Web (landing + admin) | Next.js 16 (App Router) |
-| API | NestJS 12 (monólito modular) |
-| Banco | PostgreSQL 16 + PostGIS 3 |
-| ORM | Prisma 7 (adapter `pg`) — SQL cru apenas para consultas geoespaciais |
-| Monorepo | Turborepo + pnpm workspaces |
-| Infra | Docker / docker-compose, GitHub Actions |
+| Camada                | Tecnologia                                                           |
+| --------------------- | -------------------------------------------------------------------- |
+| Linguagem             | TypeScript **strict** (TS 6.0.x — ver DEC-004)                       |
+| Mobile                | React Native + Expo (SDK 58) + Expo Router                           |
+| Web (landing + admin) | Next.js 16 (App Router)                                              |
+| API                   | NestJS 12 (monólito modular)                                         |
+| Banco                 | PostgreSQL 16 + PostGIS 3                                            |
+| ORM                   | Prisma 7 (adapter `pg`) — SQL cru apenas para consultas geoespaciais |
+| Monorepo              | Turborepo + pnpm workspaces                                          |
+| Infra                 | Docker / docker-compose, GitHub Actions                              |
 
 **Proibido:** Flutter/Dart; floats para dinheiro; nomes, marcas, ícones ou assets de terceiros.
 

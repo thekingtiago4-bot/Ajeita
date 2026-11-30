@@ -1,0 +1,33 @@
+{
+  "name": "@ajeita/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@ajeita/shared": "workspace:*",
+    "@ajeita/tokens": "workspace:*",
+    "@phosphor-icons/react": "2.1.10",
+    "next": "16.4.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@ajeita/config": "workspace:*",
+    "@next/eslint-plugin-next": "16.4.6",
+    "@types/node": "22.19.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "~6.0.3",
+    "vitest": "5.1.2"
+  }
+}

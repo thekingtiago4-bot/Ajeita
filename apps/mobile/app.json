@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Ajeita",
+    "slug": "ajeita",
+    "scheme": "ajeita",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["android", "web"],
+    "android": {
+      "package": "com.ajeita.app",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
+      "permissions": []
+    },
+    "web": { "output": "single", "bundler": "metro" },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      ["expo-splash-screen", { "backgroundColor": "#0E5A47", "resizeMode": "contain" }]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

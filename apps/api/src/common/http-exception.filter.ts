@@ -1,0 +1,59 @@
+import {
+  type ArgumentsHost,
+  Catch,
+  type ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import { type ApiErrorBody } from '@ajeita/shared';
+import { type Response } from 'express';
+
+const defaultCodes: Record<number, string> = {
+  400: 'BAD_REQUEST',
+  401: 'UNAUTHORIZED',
+  403: 'FORBIDDEN',
+  404: 'NOT_FOUND',
+  409: 'CONFLICT',
+  422: 'UNPROCESSABLE',
+  429: 'RATE_LIMITED',
+};
+
+const defaultMessages: Record<number, string> = {
+  401: 'Faça login para continuar.',
+  403: 'Você não tem permissão para esta ação.',
+  404: 'Não encontramos o que você procurou.',
+  429: 'Muitas tentativas. Aguarde um pouco e tente de novo.',
+};
+
+/** Normalizes every error to `{ error: { code, message, details? } }`. */
+@Catch()
+export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger('HttpExceptionFilter');
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const res = host.switchToHttp().getResponse<Response>();
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let body: ApiErrorBody = {
+      error: { code: 'INTERNAL', message: 'Algo deu errado do nosso lado. Tente novamente.' },
+    };
+
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const raw = exception.getResponse();
+      const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+      const code = typeof obj.code === 'string' ? obj.code : (defaultCodes[status] ?? 'ERROR');
+      const message =
+        typeof obj.code === 'string' && typeof obj.message === 'string'
+          ? obj.message
+          : (defaultMessages[status] ?? exception.message);
+      body = {
+        error: { code, message, ...(obj.details !== undefined ? { details: obj.details } : {}) },
+      };
+    } else {
+      this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+    }
+
+    res.status(status).json(body);
+  }
+}

@@ -1,22 +1,24 @@
 # Segurança e privacidade — Ajeita
 
 ## 1. Modelo de ameaças (principais)
-| Ameaça | Mitigação |
-|---|---|
+
+| Ameaça                                          | Mitigação                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Tomada de conta via OTP (força bruta, SIM swap) | OTP 6 dígitos, 5 min, 5 tentativas, hash no banco, rate limit por telefone+IP, bloqueio progressivo; alerta de novo dispositivo |
-| Roubo de token | Access JWT curto (15 min), refresh opaco rotativo com detecção de reuso, `expo-secure-store` no app |
-| IDOR (acessar pedido/chat alheio) | Autorização por posse em todo service; testes de integração negativos obrigatórios |
-| Escalada de privilégio | Papéis no banco, nunca do cliente; rotas admin com `@Roles(ADMIN)`; auditoria |
-| Fraude de pagamento / golpe fora do app | Pagamento só in-app, escrow, mascaramento de contato, alerta "nunca pague por fora" |
-| Profissional falso / criminoso | KYC (documento+selfie), antecedentes para serviços em casa, revisão manual |
-| Vazamento de PII | Criptografia de CPF/documentos (AES-256-GCM, chave por env/KMS), bucket privado com URL assinada curta, logs sem PII |
-| Webhook forjado | Verificação de assinatura do provedor + idempotência por `eventId` |
-| Injeção SQL | Prisma parametrizado; `$queryRaw` apenas com template tagged (nunca `$queryRawUnsafe` com entrada do usuário) |
-| Upload malicioso | Upload direto ao S3 via URL pré-assinada com content-type e tamanho limitados; reprocessamento de imagem (remove EXIF/GPS) |
-| Abuso/spam | Rate limit, limite de 5 propostas por pedido, denúncias, bloqueio de usuário |
-| Segurança física | Botão de ajuda no serviço em andamento, compartilhar status com contato, registro de check-in/out |
+| Roubo de token                                  | Access JWT curto (15 min), refresh opaco rotativo com detecção de reuso, `expo-secure-store` no app                             |
+| IDOR (acessar pedido/chat alheio)               | Autorização por posse em todo service; testes de integração negativos obrigatórios                                              |
+| Escalada de privilégio                          | Papéis no banco, nunca do cliente; rotas admin com `@Roles(ADMIN)`; auditoria                                                   |
+| Fraude de pagamento / golpe fora do app         | Pagamento só in-app, escrow, mascaramento de contato, alerta "nunca pague por fora"                                             |
+| Profissional falso / criminoso                  | KYC (documento+selfie), antecedentes para serviços em casa, revisão manual                                                      |
+| Vazamento de PII                                | Criptografia de CPF/documentos (AES-256-GCM, chave por env/KMS), bucket privado com URL assinada curta, logs sem PII            |
+| Webhook forjado                                 | Verificação de assinatura do provedor + idempotência por `eventId`                                                              |
+| Injeção SQL                                     | Prisma parametrizado; `$queryRaw` apenas com template tagged (nunca `$queryRawUnsafe` com entrada do usuário)                   |
+| Upload malicioso                                | Upload direto ao S3 via URL pré-assinada com content-type e tamanho limitados; reprocessamento de imagem (remove EXIF/GPS)      |
+| Abuso/spam                                      | Rate limit, limite de 5 propostas por pedido, denúncias, bloqueio de usuário                                                    |
+| Segurança física                                | Botão de ajuda no serviço em andamento, compartilhar status com contato, registro de check-in/out                               |
 
 ## 2. Autenticação
+
 - `POST /v1/auth/otp/request` → cria `OtpChallenge` (código gerado por CSPRNG, armazenado como HMAC-SHA256 com pepper).
 - `POST /v1/auth/otp/verify` → compara em tempo constante; sucesso emite `{ accessToken, refreshToken }`.
 - `POST /v1/auth/refresh` → rotação; o token anterior é revogado e ligado ao novo (`replacedById`). Uso de token já rotacionado ⇒ revogação da família e logout em todos os dispositivos daquela sessão.
@@ -25,11 +27,13 @@
 - Em dev/test o `SmsProvider` fake registra o código no log (nunca em produção — checagem de `NODE_ENV` no bootstrap).
 
 ## 3. Autorização
+
 - RBAC: `CLIENT`, `PROFESSIONAL`, `SUPPORT`, `ADMIN`.
 - ABAC no service: `booking.clientId === user.id || booking.professionalId === user.id || user.roles ∋ SUPPORT`.
 - Profissional só age como tal com `ProfessionalProfile.status = APPROVED`.
 
 ## 4. LGPD
+
 - Bases legais: execução de contrato (dados de cadastro e pedido), obrigação legal (fiscal), legítimo interesse (antifraude), consentimento (marketing, localização em segundo plano).
 - Direitos do titular: exportar dados (`GET /v1/me/export`), excluir conta (`DELETE /v1/me` → anonimização + retenção mínima legal).
 - Retenção: mensagens 90 dias após encerramento; documentos KYC até 5 anos após inativação (prevenção a fraudes) — **validar com jurídico**.
@@ -37,6 +41,7 @@
 - Localização: em primeiro plano para clientes; segundo plano só para profissional online, com aviso persistente.
 
 ## 5. Infra e operação
+
 - HTTPS obrigatório; HSTS na web; `helmet` na API; CORS restrito às origens conhecidas.
 - Segredos em gerenciador (GitHub Actions secrets / provedor); rotação documentada.
 - `pnpm audit --prod` no CI; Dependabot habilitado; imagens Docker non-root, multi-stage.
@@ -44,6 +49,7 @@
 - Logs de auditoria para todas as ações administrativas (imutáveis para o papel SUPPORT).
 
 ## 6. Checklist por PR
+
 - [ ] Entrada validada com zod
 - [ ] Rota protegida ou `@Public()` justificado
 - [ ] Verificação de posse do recurso + teste negativo

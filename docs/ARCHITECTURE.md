@@ -64,15 +64,18 @@ ajeita/
 - WebSocket (socket.io, namespace `/rt`): salas por conversa e por agendamento; autenticação pelo mesmo JWT no handshake.
 
 ### Máquina de estados do agendamento (Booking)
+
 ```
 PENDING_PAYMENT ─pay→ CONFIRMED ─pro: on_the_way→ EN_ROUTE ─pro: start→ IN_PROGRESS ─pro: finish→ AWAITING_CONFIRMATION
       │                  │                          │                                                  │
       └─timeout→ EXPIRED └─cancel→ CANCELLED ←──────┘                                     client: confirm / 48h → COMPLETED
                                                                                            client: dispute → DISPUTED → RESOLVED
 ```
+
 Transições válidas definidas em `@ajeita/shared/booking-state` e verificadas no service.
 
 ### Despacho urgente
+
 Job BullMQ por pedido: ondas de raio crescente; consulta PostGIS de profissionais online
 (`ST_DWithin(last_location, ponto, raio)`), envio de oferta por WebSocket + push, lock otimista no aceite
 (`UPDATE ... WHERE status = 'SEARCHING'`) para garantir aceite único.
@@ -102,12 +105,12 @@ Job BullMQ por pedido: ondas de raio crescente; consulta PostGIS de profissionai
 
 ## 8. Ambientes
 
-| Ambiente | Banco | Provedores |
-|---|---|---|
-| local | docker compose ou Postgres local | Fake |
-| test (CI) | serviço postgis no GitHub Actions | Fake |
-| staging | gerenciado (a definir) | Sandbox |
-| production | gerenciado, backups PITR | Reais (com autorização) |
+| Ambiente   | Banco                             | Provedores              |
+| ---------- | --------------------------------- | ----------------------- |
+| local      | docker compose ou Postgres local  | Fake                    |
+| test (CI)  | serviço postgis no GitHub Actions | Fake                    |
+| staging    | gerenciado (a definir)            | Sandbox                 |
+| production | gerenciado, backups PITR          | Reais (com autorização) |
 
 Hospedagem sugerida (não contratada — requer aprovação): API em container (Fly.io/Render/AWS ECS),
 Postgres gerenciado com PostGIS (Neon/Supabase/RDS), Redis gerenciado, S3/R2, Vercel para web.
