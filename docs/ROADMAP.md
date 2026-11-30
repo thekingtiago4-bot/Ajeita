@@ -22,6 +22,14 @@ Cada sprint ≈ 1–2 semanas de trabalho equivalente. Critério de aceite comum
 - O esqueleto visual do app (design system + tela de vitrine de componentes) foi antecipado para a Sprint 1, pois as telas das Sprints 3–4 dependem dele.
 - Seed do catálogo de categorias entra na Sprint 2 (necessário para telas da Sprint 3).
 
+## Sugestões de produto (aguardando decisão do dono do produto)
+
+1. **Serviço recorrente já no MVP** (diarista e piscineiro semanais/quinzenais): é o principal motor de recompra nesse mercado. Proposta: antecipar do pós-lançamento para a Sprint 6.
+2. **Código de login também por WhatsApp**: entrega melhor e custo menor que SMS no Brasil; SMS fica como alternativa.
+3. **Faixa de "preço justo" por categoria**, calculada com o histórico da cidade, exibida antes de pedir orçamento: reduz o medo de abuso e acelera a decisão.
+4. **Garantia Ajeita visível** em todo o fluxo pago (selo + página explicando cobertura de 30 dias).
+5. **Cidade-piloto única e foco de oferta**: recrutar ~150 profissionais em 6 categorias antes de abrir para clientes; liquidez importa mais que catálogo amplo no lançamento.
+
 ## Pós-lançamento (backlog)
 
 iOS · gorjeta · serviços recorrentes automáticos · programa de indicação · B2B/condomínios · seguro do serviço ·

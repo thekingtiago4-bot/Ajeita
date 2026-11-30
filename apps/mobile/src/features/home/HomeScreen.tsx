@@ -1,9 +1,12 @@
-import { findCategory, SERVICE_CATALOG, URGENT_SHORTCUTS } from '@ajeita/shared';
-import { Link } from 'expo-router';
+import { formatAddressLine, URGENT_SHORTCUTS } from '@ajeita/shared';
+import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
-import { DEMO_PROS } from '@/lib/demo';
+import { useDefaultAddress } from '@/features/addresses/useAddresses';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { useCategories } from '@/features/catalog/useCategories';
+import { FEATURED_PROS } from '@/lib/demo';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Button, CategoryTile, Icon, ProCard, Screen, Section, Text } from '@/ui';
+import { Banner, CategoryTile, Icon, ProCard, Screen, Section, Text } from '@/ui';
 
 const FEATURED = [
   'faxina',
@@ -16,28 +19,48 @@ const FEATURED = [
   'montagem-moveis',
 ];
 
+function greeting(date = new Date()): string {
+  const h = date.getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+
 export function HomeScreen() {
   const t = useTheme();
-  const urgent = URGENT_SHORTCUTS.map((s) => findCategory(s)).filter((c) => c !== undefined);
-  const featured = FEATURED.map((s) => findCategory(s)).filter((c) => c !== undefined);
-  const categoryCount = SERVICE_CATALOG.reduce((n, g) => n + g.categories.length, 0);
+  const { me } = useAuth();
+  const address = useDefaultAddress();
+  const { data: categories = [] } = useCategories();
+  const bySlug = new Map(categories.map((c) => [c.slug, c]));
+  const urgent = URGENT_SHORTCUTS.map((s) => bySlug.get(s)).filter((c) => c !== undefined);
+  const featured = FEATURED.map((s) => bySlug.get(s)).filter((c) => c !== undefined);
+  const firstName = me?.name?.split(' ')[0];
 
   return (
     <Screen>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: t.space[3],
+        }}
+      >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Trocar endereço"
+          accessibilityLabel={
+            address ? `Endereço: ${formatAddressLine(address)}. Trocar` : 'Adicionar endereço'
+          }
+          onPress={() => router.push(address ? '/addresses' : '/addresses/new')}
           style={{ flexShrink: 1 }}
         >
           <Text variant="overline" tone="secondary">
-            Atender em
+            {address ? 'Atender em' : 'Onde é o serviço?'}
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name="MapPin" size={18} color={t.colors.primary} weight="fill" />
-            <Text variant="bodyStrong" numberOfLines={1}>
-              Rua das Acácias, 120
+            <Text variant="bodyStrong" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {address ? `${address.street}, ${address.number}` : 'Adicionar endereço'}
             </Text>
+            <Icon name="CaretRight" size={14} color={t.colors.textSecondary} />
           </View>
         </Pressable>
         <Pressable
@@ -51,10 +74,14 @@ export function HomeScreen() {
       </View>
 
       <View style={{ gap: t.space[4] }}>
-        <Text variant="title1">O que vamos ajeitar hoje?</Text>
+        <Text variant="title1">
+          {firstName ? `${greeting()}, ${firstName}.` : `${greeting()}.`}
+          {'\n'}O que vamos ajeitar hoje?
+        </Text>
         <Pressable
           accessibilityRole="search"
           accessibilityLabel="Buscar serviço"
+          onPress={() => router.push('/services')}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -92,6 +119,9 @@ export function HomeScreen() {
               key={c.slug}
               accessibilityRole="button"
               accessibilityLabel={`${c.name} agora`}
+              onPress={() =>
+                router.push({ pathname: '/category/[slug]', params: { slug: c.slug } })
+              }
               style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -114,15 +144,27 @@ export function HomeScreen() {
       <Section
         title="Serviços"
         action={
-          <Text variant="bodySmStrong" tone="brand">
-            Ver todos ({categoryCount})
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/services')}
+            hitSlop={8}
+          >
+            <Text variant="bodySmStrong" tone="brand">
+              Ver todos ({categories.length})
+            </Text>
+          </Pressable>
         }
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: t.space[4] }}>
           {featured.map((c) => (
             <View key={c.slug} style={{ width: '25%' }}>
-              <CategoryTile name={c.name} icon={c.icon} />
+              <CategoryTile
+                name={c.name}
+                icon={c.icon}
+                onPress={() =>
+                  router.push({ pathname: '/category/[slug]', params: { slug: c.slug } })
+                }
+              />
             </View>
           ))}
         </View>
@@ -130,17 +172,17 @@ export function HomeScreen() {
 
       <Section title="Bem avaliados perto de você">
         <View style={{ gap: t.space[3] }}>
-          {DEMO_PROS.map((p) => (
-            <ProCard key={p.id} pro={p} />
+          {FEATURED_PROS.map((p) => (
+            <ProCard
+              key={p.id}
+              pro={p}
+              onPress={() => router.push({ pathname: '/pro/[id]', params: { id: p.id } })}
+            />
           ))}
         </View>
       </Section>
 
-      {__DEV__ ? (
-        <Link href="/design-system" asChild>
-          <Button label="Abrir galeria do design system" variant="ghost" icon="Sparkle" />
-        </Link>
-      ) : null}
+      <Banner message="Você paga pelo app. O valor só é liberado para o profissional quando você confirmar o serviço." />
     </Screen>
   );
 }

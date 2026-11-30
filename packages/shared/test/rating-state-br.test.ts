@@ -93,3 +93,53 @@ describe('brazilian identifiers', () => {
     expect(r.error?.issues[0]?.message).toMatch(/celular/);
   });
 });
+
+describe('addressInputSchema', () => {
+  it('normalizes CEP and UF', async () => {
+    const { addressInputSchema, formatAddressLine } = await import('../src/index.js');
+    const a = addressInputSchema.parse({
+      zip: '01310100',
+      street: 'Av. Paulista',
+      number: '1000',
+      district: 'Bela Vista',
+      city: 'São Paulo',
+      state: 'sp',
+    });
+    expect(a.zip).toBe('01310-100');
+    expect(a.state).toBe('SP');
+    expect(formatAddressLine(a)).toBe('Av. Paulista, 1000 — Bela Vista');
+  });
+  it('rejects bad CEP, UF and out-of-Brazil coordinates', async () => {
+    const { addressInputSchema } = await import('../src/index.js');
+    const base = {
+      zip: '01310-100',
+      street: 'Rua A',
+      number: '1',
+      district: 'B',
+      city: 'C',
+      state: 'SP',
+    };
+    expect(addressInputSchema.safeParse({ ...base, zip: '123' }).success).toBe(false);
+    expect(addressInputSchema.safeParse({ ...base, state: 'XX' }).success).toBe(false);
+    expect(
+      addressInputSchema.safeParse({ ...base, location: { lat: 48.8, lng: 2.3 } }).success,
+    ).toBe(false);
+  });
+});
+
+describe('input masks', () => {
+  it('masks phone progressively', async () => {
+    const { formatBrPhoneInput } = await import('../src/index.js');
+    expect(formatBrPhoneInput('')).toBe('');
+    expect(formatBrPhoneInput('1')).toBe('(1');
+    expect(formatBrPhoneInput('11987')).toBe('(11) 987');
+    expect(formatBrPhoneInput('11987654321')).toBe('(11) 98765-4321');
+    expect(formatBrPhoneInput('5511987654321')).toBe('(11) 98765-4321');
+    expect(formatBrPhoneInput('119876543219999')).toBe('(11) 98765-4321');
+  });
+  it('masks CEP', async () => {
+    const { formatCepInput } = await import('../src/index.js');
+    expect(formatCepInput('01310')).toBe('01310');
+    expect(formatCepInput('01310100')).toBe('01310-100');
+  });
+});

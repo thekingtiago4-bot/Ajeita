@@ -7,6 +7,7 @@ import { ArrowLeftIcon as ArrowLeft } from 'phosphor-react-native/src/icons/Arro
 import { ArrowRightIcon as ArrowRight } from 'phosphor-react-native/src/icons/ArrowRight';
 import { BatteryChargingIcon as BatteryCharging } from 'phosphor-react-native/src/icons/BatteryCharging';
 import { BellIcon as Bell } from 'phosphor-react-native/src/icons/Bell';
+import { BriefcaseIcon as Briefcase } from 'phosphor-react-native/src/icons/Briefcase';
 import { BroomIcon as Broom } from 'phosphor-react-native/src/icons/Broom';
 import { BugIcon as Bug } from 'phosphor-react-native/src/icons/Bug';
 import { CalendarBlankIcon as CalendarBlank } from 'phosphor-react-native/src/icons/CalendarBlank';
@@ -14,13 +15,18 @@ import { CarIcon as Car } from 'phosphor-react-native/src/icons/Car';
 import { CaretRightIcon as CaretRight } from 'phosphor-react-native/src/icons/CaretRight';
 import { ChatCircleIcon as ChatCircle } from 'phosphor-react-native/src/icons/ChatCircle';
 import { CheckIcon as Check } from 'phosphor-react-native/src/icons/Check';
+import { ClipboardTextIcon as ClipboardText } from 'phosphor-react-native/src/icons/ClipboardText';
 import { ClockIcon as Clock } from 'phosphor-react-native/src/icons/Clock';
 import { CouchIcon as Couch } from 'phosphor-react-native/src/icons/Couch';
+import { CrosshairIcon as Crosshair } from 'phosphor-react-native/src/icons/Crosshair';
 import { CylinderIcon as Cylinder } from 'phosphor-react-native/src/icons/Cylinder';
 import { DropIcon as Drop } from 'phosphor-react-native/src/icons/Drop';
+import { FileTextIcon as FileText } from 'phosphor-react-native/src/icons/FileText';
 import { GearSixIcon as GearSix } from 'phosphor-react-native/src/icons/GearSix';
 import { HammerIcon as Hammer } from 'phosphor-react-native/src/icons/Hammer';
+import { HandCoinsIcon as HandCoins } from 'phosphor-react-native/src/icons/HandCoins';
 import { HouseIcon as House } from 'phosphor-react-native/src/icons/House';
+import { InfoIcon as Info } from 'phosphor-react-native/src/icons/Info';
 import { KeyIcon as Key } from 'phosphor-react-native/src/icons/Key';
 import { LightningIcon as Lightning } from 'phosphor-react-native/src/icons/Lightning';
 import { LockKeyIcon as LockKey } from 'phosphor-react-native/src/icons/LockKey';
@@ -28,18 +34,25 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from 'phosphor-react-native/sr
 import { MapPinIcon as MapPin } from 'phosphor-react-native/src/icons/MapPin';
 import { PackageIcon as Package } from 'phosphor-react-native/src/icons/Package';
 import { PaintRollerIcon as PaintRoller } from 'phosphor-react-native/src/icons/PaintRoller';
+import { PencilSimpleIcon as PencilSimple } from 'phosphor-react-native/src/icons/PencilSimple';
 import { PipeIcon as Pipe } from 'phosphor-react-native/src/icons/Pipe';
 import { PlantIcon as Plant } from 'phosphor-react-native/src/icons/Plant';
+import { PlusIcon as Plus } from 'phosphor-react-native/src/icons/Plus';
+import { QuestionIcon as Question } from 'phosphor-react-native/src/icons/Question';
 import { ReceiptIcon as Receipt } from 'phosphor-react-native/src/icons/Receipt';
 import { RulerIcon as Ruler } from 'phosphor-react-native/src/icons/Ruler';
 import { SealCheckIcon as SealCheck } from 'phosphor-react-native/src/icons/SealCheck';
+import { ShieldCheckIcon as ShieldCheck } from 'phosphor-react-native/src/icons/ShieldCheck';
+import { SignOutIcon as SignOut } from 'phosphor-react-native/src/icons/SignOut';
 import { SnowflakeIcon as Snowflake } from 'phosphor-react-native/src/icons/Snowflake';
 import { SparkleIcon as Sparkle } from 'phosphor-react-native/src/icons/Sparkle';
 import { SquareIcon as Square } from 'phosphor-react-native/src/icons/Square';
 import { StarIcon as Star } from 'phosphor-react-native/src/icons/Star';
 import { SwimmingPoolIcon as SwimmingPool } from 'phosphor-react-native/src/icons/SwimmingPool';
 import { TShirtIcon as TShirt } from 'phosphor-react-native/src/icons/TShirt';
+import { TimerIcon as Timer } from 'phosphor-react-native/src/icons/Timer';
 import { TireIcon as Tire } from 'phosphor-react-native/src/icons/Tire';
+import { TrashIcon as Trash } from 'phosphor-react-native/src/icons/Trash';
 import { TreeIcon as Tree } from 'phosphor-react-native/src/icons/Tree';
 import { TruckIcon as Truck } from 'phosphor-react-native/src/icons/Truck';
 import { UserIcon as User } from 'phosphor-react-native/src/icons/User';
@@ -52,6 +65,7 @@ export const icons = {
   ArrowRight,
   BatteryCharging,
   Bell,
+  Briefcase,
   Broom,
   Bug,
   CalendarBlank,
@@ -59,13 +73,18 @@ export const icons = {
   CaretRight,
   ChatCircle,
   Check,
+  ClipboardText,
   Clock,
   Couch,
+  Crosshair,
   Cylinder,
   Drop,
+  FileText,
   GearSix,
   Hammer,
+  HandCoins,
   House,
+  Info,
   Key,
   Lightning,
   LockKey,
@@ -73,18 +92,25 @@ export const icons = {
   MapPin,
   Package,
   PaintRoller,
+  PencilSimple,
   Pipe,
   Plant,
+  Plus,
+  Question,
   Receipt,
   Ruler,
   SealCheck,
+  ShieldCheck,
+  SignOut,
   Snowflake,
   Sparkle,
   Square,
   Star,
   SwimmingPool,
   TShirt,
+  Timer,
   Tire,
+  Trash,
   Tree,
   Truck,
   User,

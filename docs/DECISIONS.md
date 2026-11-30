@@ -100,3 +100,21 @@ Decisão: `SERVICE_CATALOG` em `@ajeita/shared` é a fonte do seed (idempotente,
 2026-11-30 · aceita
 Contexto: `prisma > @prisma/config > effect@3.20.0` tem ReDoS (GHSA-7589-6fvf-x4pw, alta).
 Decisão: `overrides.effect = 3.22.5` em `pnpm-workspace.yaml` (mesma major). CLI do Prisma validado (`validate`, `migrate status`, `generate`). Remover quando o Prisma atualizar a dependência.
+
+### DEC-017 — Sessão no app: SecureStore no Android, só memória na web
+
+2026-11-30 · aceita
+Decisão: tokens no `expo-secure-store` (Android Keystore). Na web (usada só para pré-visualização e testes visuais) os tokens ficam apenas em memória — nunca em `localStorage`. Recarregar a página na web exige novo login.
+Consequências: o refresh no cliente é "single-flight" (uma única renovação compartilhada entre requisições simultâneas), porque a API revoga a família em rotações paralelas (DEC-011 / SECURITY §6).
+
+### DEC-018 — Dados de demonstração explícitos até a busca real
+
+2026-11-30 · aceita
+Decisão: categoria e perfil do profissional usam perfis de demonstração (`apps/mobile/src/lib/demo.ts`) até a Sprint 5 (busca geográfica). As telas avisam "Prévia com perfis de demonstração". Os botões de contratar mostram "chega na próxima atualização" em vez de fingir um fluxo.
+Consequências: nenhuma tela simula transação. Remover `demo.ts` é critério de aceite da Sprint 5.
+
+### DEC-019 — Logs de requisição mínimos (LGPD)
+
+2026-11-30 · aceita
+Contexto: a redação do pino não cobre os "bindings" da requisição; IP e cabeçalhos apareciam em linhas de log de outros módulos.
+Decisão: serializers do `pino-http` registram apenas `id`, `method`, `url` sem query e `statusCode`. Verificado com requisição real: nenhum IP, user-agent ou telefone no log.

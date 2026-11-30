@@ -124,3 +124,8 @@ Mensagens de erro dizem o que fazer: "Não conseguimos enviar o código. Confira
 
 Toda tela nova: screenshot em 360×800 (Android pequeno) e 412×915, tema claro, fonte 1,0× e 1,3×.
 Capturas de referência em `docs/screens/` (geradas via Expo Web + Playwright).
+
+### Registro de revisões
+
+- **2026-11-30 (Sprint 3):** fluxo completo navegado pelo Playwright em 360 e 412 dp (login real contra a API). Corrigidos: subtítulo duplicado nas boas-vindas, telefone quebrando linha, CTA sem largura total na barra inferior, distância quebrando no card, filtros quebrando em duas linhas (agora em rolagem horizontal), campos estourando largura na web. Capturas em `docs/screens/mobile/`.
+- Fonte ampliada (1,3×) não é simulável no export web; validar em emulador Android (pendente — sem emulador neste ambiente).

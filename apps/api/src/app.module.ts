@@ -4,6 +4,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 import { ENV, type Env } from './config/env.js';
+import { AddressesModule } from './modules/addresses/addresses.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -22,12 +23,16 @@ export class AppModule {
         LoggerModule.forRoot({
           pinoHttp: {
             level: env.LOG_LEVEL,
-            redact: [
-              'req.headers.authorization',
-              'req.headers.cookie',
-              'req.body.phone',
-              'req.body.code',
-            ],
+            // LGPD: log only what is needed to trace a request — no IP, headers or body.
+            serializers: {
+              req: (req: { id?: unknown; method?: string; url?: string }) => ({
+                id: req.id,
+                method: req.method,
+                url: req.url?.split('?')[0],
+              }),
+              res: (res: { statusCode?: number }) => ({ statusCode: res.statusCode }),
+            },
+            redact: ['req.headers', 'req.body', 'req.remoteAddress'],
           },
         }),
         ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: env.THROTTLE_LIMIT }]),
@@ -36,6 +41,7 @@ export class AppModule {
         AuthModule,
         HealthModule,
         UsersModule,
+        AddressesModule,
         CatalogModule,
         AdminModule,
       ],

@@ -11,15 +11,33 @@
       "package": "com.ajeita.app",
       "versionCode": 1,
       "edgeToEdgeEnabled": true,
-      "permissions": []
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
     },
-    "web": { "output": "single", "bundler": "metro" },
+    "web": {
+      "output": "single",
+      "bundler": "metro"
+    },
     "plugins": [
       "expo-router",
       "expo-font",
       "expo-secure-store",
-      ["expo-splash-screen", { "backgroundColor": "#0E5A47", "resizeMode": "contain" }]
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0E5A47",
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Usamos sua localização para preencher o endereço e mostrar profissionais perto de você.",
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ]
     ],
-    "experiments": { "typedRoutes": true }
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

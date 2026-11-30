@@ -45,7 +45,7 @@ export function ProCard({ pro, onPress }: { pro: ProCardData; onPress?: () => vo
               <Icon name="SealCheck" size={16} weight="fill" color={t.colors.primary} />
             ) : null}
           </View>
-          <Text variant="bodySm" tone="secondary">
+          <Text variant="bodySm" tone="secondary" numberOfLines={1}>
             {pro.craft} · {distance}
           </Text>
           <RatingSummary

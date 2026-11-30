@@ -82,3 +82,83 @@ export interface ServiceCategoryDto {
   mode: 'SCHEDULED' | 'URGENT' | 'BOTH';
   group: { slug: string; name: string };
 }
+
+export const BR_STATES = [
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'MG',
+  'PA',
+  'PB',
+  'PR',
+  'PE',
+  'PI',
+  'RJ',
+  'RN',
+  'RS',
+  'RO',
+  'RR',
+  'SC',
+  'SP',
+  'SE',
+  'TO',
+] as const;
+
+const text = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max);
+
+export const addressInputSchema = z.object({
+  label: z.string().trim().max(30).optional(),
+  zip: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ''))
+    .refine((v) => v.length === 8, 'CEP deve ter 8 dígitos.')
+    .transform((v) => `${v.slice(0, 5)}-${v.slice(5)}`),
+  street: text(2, 120, 'Informe a rua.'),
+  number: text(1, 10, 'Informe o número (ou "s/n").'),
+  complement: z.string().trim().max(60).optional(),
+  district: text(2, 80, 'Informe o bairro.'),
+  city: text(2, 80, 'Informe a cidade.'),
+  state: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine(
+      (v): v is (typeof BR_STATES)[number] => (BR_STATES as readonly string[]).includes(v),
+      'UF inválida.',
+    ),
+  location: latLngSchema.optional(),
+  isDefault: z.boolean().optional(),
+});
+export type AddressInput = z.input<typeof addressInputSchema>;
+
+export const addressUpdateSchema = addressInputSchema.partial();
+
+export interface AddressDto {
+  id: string;
+  label: string | null;
+  zip: string;
+  street: string;
+  number: string;
+  complement: string | null;
+  district: string;
+  city: string;
+  state: string;
+  location: LatLng | null;
+  isDefault: boolean;
+}
+
+/** "Rua das Acácias, 120 — Centro" */
+export function formatAddressLine(a: Pick<AddressDto, 'street' | 'number' | 'district'>): string {
+  return `${a.street}, ${a.number} — ${a.district}`;
+}
+
+export const MAX_ADDRESSES_PER_USER = 10;

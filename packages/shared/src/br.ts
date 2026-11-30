@@ -39,3 +39,21 @@ export function isValidCpf(input: string): boolean {
 export function isValidCep(input: string): boolean {
   return /^\d{5}-?\d{3}$/.test(input.trim());
 }
+
+/** Progressive mask while typing: "11987" → "(11) 987", up to "(11) 98765-4321". */
+export function formatBrPhoneInput(input: string): string {
+  const d = input
+    .replace(/\D/g, '')
+    .replace(/^55(?=\d{11})/, '')
+    .slice(0, 11);
+  if (d.length === 0) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+/** "01310100" → "01310-100" while typing. */
+export function formatCepInput(input: string): string {
+  const d = input.replace(/\D/g, '').slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}

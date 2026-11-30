@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { TextInput, type TextInputProps, View } from 'react-native';
+import { Platform, TextInput, type TextInputProps, type TextStyle, View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from './Text';
+
+/** Web previews: inputs have an intrinsic min width; let them shrink inside flex rows. */
+export const webNoOutline: TextStyle | null = Platform.OS === 'web' ? { minWidth: 0 } : null;
 
 export interface TextFieldProps extends TextInputProps {
   label: string;
@@ -60,7 +63,8 @@ export function TextField({
           }}
           style={[
             t.text.body,
-            { flex: 1, color: t.colors.text, paddingVertical: t.space[3] },
+            { flex: 1, minWidth: 0, color: t.colors.text, paddingVertical: t.space[3] },
+            webNoOutline,
             style,
           ]}
           {...rest}

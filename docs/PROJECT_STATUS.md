@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1 e 2 concluídas._
+_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1, 2 e 3 concluídas._
 
 ## Resumo
 
@@ -31,15 +31,23 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1 e 2 concluídas._
 
 **Infra:** `docker-compose.yml` (postgis, redis, minio, mailpit), Dockerfile multi-stage não-root da API, CI no GitHub Actions (format, build, lint, typecheck, unit, integração com PostGIS, audit), Dependabot.
 
-## Testes executados (saída real, 2026-11-30)
+**Sprint 3 — app do cliente:**
+
+- API: endereços (`GET/POST/PATCH/DELETE /v1/me/addresses`) com ponto PostGIS opcional, um único endereço padrão, limite de 10 por usuário (com lock), testes negativos de posse (IDOR).
+- App: cliente HTTP tipado com refresh automático "single-flight", sessão no SecureStore, TanStack Query, rotas protegidas (`Stack.Protected`).
+- Fluxo de entrada: boas-vindas → celular (máscara) → código (6 caixas, autofill de SMS, reenvio em 60 s) → nome + termos → Home.
+- Abas Início · Pedidos · Mensagens · Perfil; busca de serviços com acentos ignorados; categoria (agendada/urgente, ordenação); perfil do profissional com pacotes, avaliações e CTA fixo; endereços (lista, padrão, remover, novo com GPS + geocodificação reversa do Android); dados pessoais.
+- Novos componentes: OtpInput, Checkbox, ScreenHeader, BottomBar, Banner, Wordmark.
+- Logs da API reduzidos a id/método/URL/status (DEC-019).
+
+## Testes executados (saída real, 2026-11-30, após a Sprint 3)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
-- tokens: 28 testes · shared: 44 · mobile: 8 (jest-expo) · API: 38 (16 unitários + 22 de integração contra PostgreSQL 16 + PostGIS 3.4).
-- `pnpm format:check` → ok.
-- `pnpm audit --prod --audit-level high` → 0 alta/crítica; 4 moderadas em ferramentas de build do Expo (`glob`, `minimatch`, sem exposição em runtime).
-- Smoke manual: API real com OTP → verify → `/me` 200 → `/admin/stats` 403 para cliente; o log não contém o telefone completo.
-- `expo export` Android (Hermes, 3,6 MB) e web ok; screenshots em `docs/screens/`.
-- Imagem Docker da API construída e executada: `/v1/health/ready` ok, processo como usuário `node`.
+- **139 testes**: tokens 28 · shared 48 · API 45 (11 unitários + 34 de integração contra PostgreSQL 16 + PostGIS 3.4) · mobile 18 (incluindo o fluxo de cadastro completo pelo roteador real).
+- `pnpm audit --prod --audit-level high` → 0 alta/crítica (4 moderadas em ferramentas de build do Expo).
+- Teste visual de ponta a ponta: Playwright faz login real (OTP lido do log da API fake) e navega 15 telas em 360 e 412 dp sem erros de página; capturas em `docs/screens/mobile/`.
+- Log verificado após requisição real: sem IP, user-agent ou telefone.
+- Uma execução do pipeline falhou uma vez em `@ajeita/mobile#test` sob carga paralela e não se reproduziu; o timeout do Jest foi elevado para 20 s (testes de fluxo renderizam o app inteiro). Se reaparecer, investigar flakiness.
 
 ## Arquivos principais
 
@@ -51,7 +59,9 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1 e 2 concluídas._
 - CI do GitHub ainda não rodou: o repositório não tem remoto. Localmente, o mesmo pipeline passa.
 - Build Docker neste ambiente exigiu injetar a CA do proxy da sessão em um Dockerfile derivado temporário (o Dockerfile do repositório não mudou). Imagem com 420 MB; dá para otimizar (prune do Prisma CLI no runtime).
 - Itens de segurança pendentes listados em SECURITY §6 (Redis no throttler, orçamento de SMS, tolerância a refresh paralelo etc.).
-- Home do app usa dados de demonstração (`src/lib/demo.ts`) até a Sprint 3/5.
+- Categoria e perfil do profissional usam dados de demonstração (DEC-018) até a Sprint 5; botões de contratar exibem aviso de "próxima atualização".
+- Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
+- Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
 ## Ambiente local (sessões de nuvem do Claude)
@@ -65,11 +75,10 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 3 (app do cliente)
+## Próxima tarefa prioritária — Sprint 4 (app do profissional)
 
-1. Cliente HTTP no app (fetch tipado com `@ajeita/shared`, refresh automático, tokens no `expo-secure-store`) + TanStack Query.
-2. Fluxo de login: telefone → OTP (autofill) → nome + termos (422 `AUTH_PROFILE_REQUIRED`) → Home.
-3. Navegação em abas do cliente (Início · Pedidos · Mensagens · Perfil) com grupos `(auth)` e `(client)`.
-4. Catálogo vindo de `/v1/catalog/categories` com fallback local; tela de categoria e perfil do profissional (dados mock até a Sprint 5).
-5. Endereços: CRUD na API (`/v1/me/addresses`, com ponto PostGIS) + tela.
-6. Screenshots 360/412 com fonte 1,0× e 1,3×; estados vazio/erro/carregando.
+1. API: `ProfessionalProfile` (rascunho → envio → `PENDING_REVIEW`), categorias, área de atendimento (ponto-base + raio via PostGIS), disponibilidade semanal, pacotes; CPF criptografado (AES-256-GCM, chave por env).
+2. KYC fake: upload de documento e selfie via URL pré-assinada (MinIO em dev) — `StorageProvider` + `KycProvider` com adapters fake.
+3. Endpoints admin mínimos: listar pendentes, aprovar/reprovar (com auditoria); aprovação concede o papel `PROFESSIONAL`.
+4. App: "Quero trabalhar no Ajeita" → onboarding em etapas com barra de progresso; troca de modo Cliente/Profissional no Perfil (grupo `(pro)` com abas Agenda · Oportunidades · Mensagens · Ganhos · Perfil).
+5. Decidir as sugestões de produto em ROADMAP (recorrência, WhatsApp, preço justo, garantia, cidade-piloto).

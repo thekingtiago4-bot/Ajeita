@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { type ApiErrorBody } from '@ajeita/shared';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -6,6 +7,7 @@ import { type Server } from 'node:http';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/bootstrap.js';
 import { loadEnv } from '../src/config/env.js';
+import { TokenService } from '../src/modules/auth/token.service.js';
 import { PrismaService } from '../src/modules/prisma/prisma.service.js';
 
 export const TEST_DATABASE_URL =
@@ -53,4 +55,23 @@ export function nextPhone(): string {
 /** Typed access to the standard error envelope of a supertest response. */
 export function errorOf(res: { body: unknown }): ApiErrorBody['error'] {
   return (res.body as ApiErrorBody).error;
+}
+
+/** Creates a user + live session directly in the DB and returns a bearer header value. */
+export async function authAs(
+  app: INestApplication,
+  roles: Array<'CLIENT' | 'PROFESSIONAL' | 'SUPPORT' | 'ADMIN'> = ['CLIENT'],
+): Promise<{ userId: string; auth: string }> {
+  const db = app.get(PrismaService).db;
+  const user = await db.user.create({ data: { phone: nextPhone(), roles, name: 'Teste' } });
+  const session = await db.session.create({
+    data: {
+      userId: user.id,
+      family: randomUUID(),
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    },
+  });
+  const token = app.get(TokenService).signAccess({ id: user.id, roles, sessionId: session.id });
+  return { userId: user.id, auth: `Bearer ${token}` };
 }
