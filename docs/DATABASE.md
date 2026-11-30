@@ -75,4 +75,6 @@ PostgreSQL 16 + PostGIS 3 + extensão `citext`. Schema em `packages/db/prisma/sc
 
 - `prisma migrate dev` local; `prisma migrate deploy` em CI/produção.
 - Migrations com SQL cru (PostGIS, índices GiST, CHECKs) são editadas à mão após `--create-only` e revisadas.
+- Sem terminal interativo (agentes/CI), gerar via `prisma migrate diff` e aplicar com `migrate deploy` (DEC-023).
+- `professional_profiles.document_hash` (HMAC do CPF, único) — ver DEC-021.
 - Nunca editar migration já aplicada em produção.

@@ -32,3 +32,16 @@ export function formatBRL(amount: Cents): string {
 export function formatBRLRange(min: Cents, max: Cents): string {
   return min === max ? formatBRL(min) : `${formatBRL(min)}–${formatBRL(max).replace('R$ ', '')}`;
 }
+
+/**
+ * Currency field typed as digits that fill from the cents side ("12000" → "R$ 120,00").
+ * Returns integer cents — never a float (DEC-006).
+ */
+export function centsFromDigits(input: string): Cents {
+  const digits = input.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+  return digits ? Number(digits) : 0;
+}
+
+export function formatCentsInput(cents: Cents): string {
+  return brl.format(cents / 100).replace(/[\u00A0\u202F]/g, ' ');
+}

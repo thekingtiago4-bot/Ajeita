@@ -57,3 +57,36 @@ export function formatCepInput(input: string): string {
   const d = input.replace(/\D/g, '').slice(0, 8);
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
 }
+
+/** "52998224725" → "529.982.247-25" while typing. */
+export function formatCpfInput(input: string): string {
+  const d = input.replace(/\D/g, '').slice(0, 11);
+  return d
+    .replace(/^(\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+}
+
+/** "10051985" → "10/05/1985" while typing. */
+export function formatDateInput(input: string): string {
+  const d = input.replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+}
+
+/** "10/05/1985" → "1985-05-10"; null when incomplete or not a real calendar date. */
+export function brDateToIso(input: string): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(input.trim());
+  if (!m) return null;
+  const [, dd, mm, yyyy] = m as unknown as [string, string, string, string];
+  const date = new Date(Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd)));
+  if (date.getUTCDate() !== Number(dd) || date.getUTCMonth() !== Number(mm) - 1) return null;
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** "1985-05-10" → "10/05/1985" */
+export function isoToBrDate(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}

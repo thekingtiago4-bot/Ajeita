@@ -38,6 +38,18 @@ const envSchema = z
     OTP_WINDOW_SEC: z.coerce.number().int().min(60).default(600),
     OTP_RESEND_COOLDOWN_SEC: z.coerce.number().int().min(0).default(60),
     SMS_PROVIDER: z.enum(['fake']).default('fake'),
+    /** 32 bytes, base64. Encrypts CPF and other sensitive fields (AES-256-GCM). */
+    DATA_ENCRYPTION_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes encoded as base64')
+      .default('ZGV2LW9ubHkta2V5LWNoYW5nZS1tZS0zMmJ5dGVzISE='),
+    /** Keyed hash for document uniqueness (separate from encryption key). */
+    DOCUMENT_HASH_KEY: secret('DOCUMENT_HASH_KEY').default(
+      'dev-only-document-hash-key-change-me-0123456',
+    ),
+    /** local = private directory on disk (dev/test). Production requires an object-storage adapter. */
+    STORAGE_DRIVER: z.enum(['local']).default('local'),
+    STORAGE_DIR: z.string().default('.storage'),
     THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),
     /** Test-only escape hatch so integration suites can issue many auth calls. Rejected outside NODE_ENV=test. */
     THROTTLE_DISABLED: z.stringbool().default(false),
@@ -51,7 +63,21 @@ const envSchema = z
       });
     }
     if (env.NODE_ENV !== 'production') return;
-    for (const key of ['JWT_ACCESS_SECRET', 'OTP_PEPPER'] as const) {
+    if (env.DATA_ENCRYPTION_KEY === 'ZGV2LW9ubHkta2V5LWNoYW5nZS1tZS0zMmJ5dGVzISE=') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATA_ENCRYPTION_KEY'],
+        message: 'must be set explicitly in production',
+      });
+    }
+    if (env.STORAGE_DRIVER === 'local') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_DRIVER'],
+        message: 'local storage is not allowed in production',
+      });
+    }
+    for (const key of ['JWT_ACCESS_SECRET', 'OTP_PEPPER', 'DOCUMENT_HASH_KEY'] as const) {
       if (env[key].startsWith('dev-only')) {
         ctx.addIssue({
           code: 'custom',

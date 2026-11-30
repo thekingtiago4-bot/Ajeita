@@ -75,3 +75,44 @@ export async function authAs(
   const token = app.get(TokenService).signAccess({ id: user.id, roles, sessionId: session.id });
   return { userId: user.id, auth: `Bearer ${token}` };
 }
+
+/** Seeds a small catalog slice (resetDb wipes it). */
+export async function seedCategories(app: INestApplication): Promise<void> {
+  const db = app.get(PrismaService).db;
+  const group = await db.serviceGroup.create({ data: { slug: 'g', name: 'Grupo' } });
+  await db.serviceCategory.createMany({
+    data: [
+      {
+        slug: 'faxina',
+        name: 'Diarista',
+        description: 'd',
+        icon: 'Broom',
+        groupId: group.id,
+        startingPriceCents: 15000,
+        requiresBackgroundCheck: true,
+      },
+      {
+        slug: 'jardinagem',
+        name: 'Jardineiro',
+        description: 'd',
+        icon: 'Plant',
+        groupId: group.id,
+        startingPriceCents: 10000,
+      },
+      {
+        slug: 'piscina',
+        name: 'Piscineiro',
+        description: 'd',
+        icon: 'SwimmingPool',
+        groupId: group.id,
+        startingPriceCents: 12000,
+      },
+    ],
+  });
+}
+
+export const FAKE_JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+  Buffer.alloc(256, 7),
+]);
+export const FAKE_PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(256, 7)]);

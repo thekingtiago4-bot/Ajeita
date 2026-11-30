@@ -224,6 +224,8 @@ model ProfessionalProfile {
   /// AES-256-GCM ciphertext (base64). Never log.
   documentEncrypted String?                                @map("document_encrypted")
   documentLast4     String?                                @map("document_last4") @db.VarChar(4)
+  /// HMAC-SHA256 of the normalized document (keyed) — uniqueness without decrypting.
+  documentHash      String?                                @unique @map("document_hash")
   birthDate         DateTime?                              @map("birth_date") @db.Date
   status            ProfessionalStatus                     @default(DRAFT)
   rejectionReason   String?                                @map("rejection_reason")

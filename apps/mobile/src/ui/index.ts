@@ -19,3 +19,4 @@ export * from './Checkbox';
 export * from './OtpInput';
 export * from './ScreenHeader';
 export * from './Wordmark';
+export * from './TabIcon';

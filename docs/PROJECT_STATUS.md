@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1, 2 e 3 concluídas._
+_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 4 concluídas._
 
 ## Resumo
 
@@ -40,14 +40,20 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1, 2 e 3 concluídas.
 - Novos componentes: OtpInput, Checkbox, ScreenHeader, BottomBar, Banner, Wordmark.
 - Logs da API reduzidos a id/método/URL/status (DEC-019).
 
-## Testes executados (saída real, 2026-11-30, após a Sprint 3)
+**Sprint 4 — profissional:**
+
+- API `/v1/pro/*`: perfil (rascunho → envio → `PENDING_REVIEW`), CPF criptografado + hash único, até 5 serviços com experiência, ponto-base PostGIS + raio, upload de documento/selfie/antecedentes (validação por conteúdo, 8 MB), checklist de pendências, horários semanais (sem sobreposição), pacotes com preço fechado (só de serviços oferecidos).
+- API `/v1/admin/professionals`: fila de análise, detalhe, leitura auditada de documentos, aprovar (concede papel `PROFESSIONAL`) e reprovar com motivo; auditoria em `audit_logs`.
+- App: entrada "Quero trabalhar no Ajeita" que reflete o status; introdução; central de etapas com progresso; etapas de dados, serviços, área (GPS ou endereço salvo + raio) e documentos (câmera/galeria); estados em análise, reprovado (com motivo) e aprovado.
+- Modo profissional (troca no Perfil, persistida no aparelho, só com papel `PROFESSIONAL`): abas Agenda · Pedidos · Mensagens · Ganhos · Perfil; editor de horários por dia com presets; pacotes com cálculo do valor líquido pela comissão real da categoria.
+- Infra de testes: corrida entre `db#build` e `db#lint` no turbo corrigida (dependência explícita).
+
+## Testes executados (saída real, 2026-11-30, após a Sprint 4)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
-- **139 testes**: tokens 28 · shared 48 · API 45 (11 unitários + 34 de integração contra PostgreSQL 16 + PostGIS 3.4) · mobile 18 (incluindo o fluxo de cadastro completo pelo roteador real).
-- `pnpm audit --prod --audit-level high` → 0 alta/crítica (4 moderadas em ferramentas de build do Expo).
-- Teste visual de ponta a ponta: Playwright faz login real (OTP lido do log da API fake) e navega 15 telas em 360 e 412 dp sem erros de página; capturas em `docs/screens/mobile/`.
-- Log verificado após requisição real: sem IP, user-agent ou telefone.
-- Uma execução do pipeline falhou uma vez em `@ajeita/mobile#test` sob carga paralela e não se reproduziu; o timeout do Jest foi elevado para 20 s (testes de fluxo renderizam o app inteiro). Se reaparecer, investigar flakiness.
+- **171 testes**: tokens 28 · shared 58 · API 61 (16 unitários + 45 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 24 (inclui fluxos de cadastro de cliente e de profissional no roteador real).
+- `pnpm audit --prod --audit-level high` → 0 alta/crítica.
+- Teste visual de ponta a ponta com a API real (Playwright, 360 e 412 dp): login → cadastro profissional completo com upload real de documento e selfie → envio → **aprovação pelo endpoint admin** → modo profissional → horários → pacote. Zero erros de página. Capturas em `docs/screens/pro/`.
 
 ## Arquivos principais
 
@@ -59,8 +65,10 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1, 2 e 3 concluídas.
 - Repositório: `github.com/thekingtiago4-bot/ajeita` (branch `main`). **CI do GitHub Actions verde** em 2026-11-30 (run 46377666623: format, build, lint, typecheck, unit, integração com PostGIS, audit). A primeira execução falhou no `format:check` porque o `next build` regenera `apps/web/next-env.d.ts`; corrigido ignorando o arquivo gerado no Prettier.
 - Actions `checkout`/`setup-node`/`pnpm/action-setup` v4 rodam em Node 20 (aviso de descontinuação do GitHub); o Dependabot vai propor as atualizações.
 - Build Docker neste ambiente exigiu injetar a CA do proxy da sessão em um Dockerfile derivado temporário (o Dockerfile do repositório não mudou). Imagem com 420 MB; dá para otimizar (prune do Prisma CLI no runtime).
+- Aprovação de profissionais só via API (sem tela): o painel web de admin é a Sprint 9 (considerar antecipar uma tela mínima de fila).
+- GitHub Pages está ativado no repositório e falhando no próprio GitHub (`HttpError: Not Found` no deploy); não faz parte do projeto — pode ser desativado em Settings → Pages.
 - Itens de segurança pendentes listados em SECURITY §6 (Redis no throttler, orçamento de SMS, tolerância a refresh paralelo etc.).
-- Categoria e perfil do profissional usam dados de demonstração (DEC-018) até a Sprint 5; botões de contratar exibem aviso de "próxima atualização".
+- Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS; botões de contratar exibem aviso de "próxima atualização".
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
@@ -76,10 +84,10 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 4 (app do profissional)
+## Próxima tarefa prioritária — Sprint 5 (catálogo, busca e geolocalização)
 
-1. API: `ProfessionalProfile` (rascunho → envio → `PENDING_REVIEW`), categorias, área de atendimento (ponto-base + raio via PostGIS), disponibilidade semanal, pacotes; CPF criptografado (AES-256-GCM, chave por env).
-2. KYC fake: upload de documento e selfie via URL pré-assinada (MinIO em dev) — `StorageProvider` + `KycProvider` com adapters fake.
-3. Endpoints admin mínimos: listar pendentes, aprovar/reprovar (com auditoria); aprovação concede o papel `PROFESSIONAL`.
-4. App: "Quero trabalhar no Ajeita" → onboarding em etapas com barra de progresso; troca de modo Cliente/Profissional no Perfil (grupo `(pro)` com abas Agenda · Oportunidades · Mensagens · Ganhos · Perfil).
-5. Decidir as sugestões de produto em ROADMAP (recorrência, WhatsApp, preço justo, garantia, cidade-piloto).
+1. API pública de busca: `GET /v1/search/professionals?category=&lat=&lng=` — profissionais `APPROVED` cuja área (`ST_DWithin(base_location, ponto, service_radius_m)`) cobre o endereço do cliente; ranking do PRODUCT §5 (nota bayesiana, distância, volume, recência); paginação por cursor.
+2. Perfil público do profissional: `GET /v1/professionals/:id` (sem dados sensíveis) + pacotes ativos + horários.
+3. App do cliente: trocar `src/lib/demo.ts` pela busca real (critério de aceite: arquivo removido); estados vazio "ainda não atendemos sua região".
+4. Seed de desenvolvimento com ~50 profissionais fictícios aprovados em uma cidade, para demo e testes de desempenho (p95 < 150 ms com 10k registros).
+5. `GeocodingProvider` (fake + adaptador real com autorização) para geocodificar endereços digitados sem GPS.

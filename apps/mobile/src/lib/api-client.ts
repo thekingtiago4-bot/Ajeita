@@ -25,7 +25,7 @@ export interface ApiClientOptions {
   onSessionExpired?: () => void;
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
  * Typed fetch wrapper: attaches the access token, refreshes once on 401 (single-flight, so
@@ -49,8 +49,16 @@ export class ApiClient {
   patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('PATCH', path, body);
   }
+  put<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>('PUT', path, body);
+  }
   delete<T = void>(path: string): Promise<T> {
     return this.request<T>('DELETE', path);
+  }
+
+  /** Multipart upload (one file in field "file"). Same auth/refresh behavior as JSON requests. */
+  async upload<T>(path: string, form: FormData): Promise<T> {
+    return this.request<T>('POST', path, form);
   }
 
   async request<T>(method: Method, path: string, body?: unknown): Promise<T> {
@@ -74,13 +82,14 @@ export class ApiClient {
     accessToken?: string,
   ): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     try {
       return await this.fetchImpl(`${this.opts.baseUrl}/v1${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       });
     } catch {
       throw ApiError.network();

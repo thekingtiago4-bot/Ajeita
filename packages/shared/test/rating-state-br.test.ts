@@ -143,3 +143,19 @@ describe('input masks', () => {
     expect(formatCepInput('01310100')).toBe('01310-100');
   });
 });
+
+describe('cpf/date input masks', () => {
+  it('masks CPF and dates; validates real calendar dates', async () => {
+    const { formatCpfInput, formatDateInput, brDateToIso, isoToBrDate } =
+      await import('../src/index.js');
+    expect(formatCpfInput('529')).toBe('529');
+    expect(formatCpfInput('5299822')).toBe('529.982.2');
+    expect(formatCpfInput('52998224725')).toBe('529.982.247-25');
+    expect(formatDateInput('1005')).toBe('10/05');
+    expect(formatDateInput('10051985')).toBe('10/05/1985');
+    expect(brDateToIso('10/05/1985')).toBe('1985-05-10');
+    expect(brDateToIso('31/02/1990')).toBeNull();
+    expect(brDateToIso('10/05')).toBeNull();
+    expect(isoToBrDate('1985-05-10')).toBe('10/05/1985');
+  });
+});

@@ -11,7 +11,7 @@
       "package": "com.ajeita.app",
       "versionCode": 1,
       "edgeToEdgeEnabled": true,
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA"]
     },
     "web": {
       "output": "single",
@@ -33,6 +33,14 @@
         {
           "locationWhenInUsePermission": "Usamos sua localização para preencher o endereço e mostrar profissionais perto de você.",
           "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Usamos suas fotos para enviar documentos do cadastro profissional.",
+          "cameraPermission": "Usamos a câmera para a selfie e a foto do documento no cadastro profissional.",
+          "microphonePermission": false
         }
       ]
     ],

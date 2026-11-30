@@ -68,3 +68,16 @@ describe('estimateUrgentPrice', () => {
     expect(estimateUrgentPrice(tow, 10_000, 6).estimateCents).toBe(19000);
   });
 });
+
+describe('currency input', () => {
+  it('fills from the cents side and stays integer', async () => {
+    const { centsFromDigits, formatCentsInput } = await import('../src/index.js');
+    expect(centsFromDigits('')).toBe(0);
+    expect(centsFromDigits('5')).toBe(5);
+    expect(centsFromDigits('R$ 120,00')).toBe(12000);
+    expect(centsFromDigits('0001500')).toBe(1500);
+    expect(Number.isInteger(centsFromDigits('99999999999'))).toBe(true);
+    expect(formatCentsInput(12000)).toBe('R$ 120,00');
+    expect(formatCentsInput(5)).toBe('R$ 0,05');
+  });
+});

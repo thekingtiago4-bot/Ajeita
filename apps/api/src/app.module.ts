@@ -5,6 +5,9 @@ import { LoggerModule } from 'nestjs-pino';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 import { ENV, type Env } from './config/env.js';
 import { AddressesModule } from './modules/addresses/addresses.module.js';
+import { AuditModule } from './modules/audit/audit.module.js';
+import { ProfessionalsModule } from './modules/professionals/professionals.module.js';
+import { StorageModule } from './modules/storage/storage.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -38,10 +41,13 @@ export class AppModule {
         ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: env.THROTTLE_LIMIT }]),
         PrismaModule,
         SmsModule,
+        StorageModule,
+        AuditModule,
         AuthModule,
         HealthModule,
         UsersModule,
         AddressesModule,
+        ProfessionalsModule,
         CatalogModule,
         AdminModule,
       ],

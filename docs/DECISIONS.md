@@ -118,3 +118,24 @@ Consequências: nenhuma tela simula transação. Remover `demo.ts` é critério 
 2026-11-30 · aceita
 Contexto: a redação do pino não cobre os "bindings" da requisição; IP e cabeçalhos apareciam em linhas de log de outros módulos.
 Decisão: serializers do `pino-http` registram apenas `id`, `method`, `url` sem query e `statusCode`. Verificado com requisição real: nenhum IP, user-agent ou telefone no log.
+
+### DEC-020 — KYC com revisão manual e armazenamento privado local em dev
+
+2026-11-30 · aceita
+Decisão: documentos e selfie são enviados à API (multipart, máx. 8 MB, tipo validado por _magic bytes_, nunca pelo nome) e guardados por um `StorageProvider` privado — em dev/test, diretório local com permissões 0600; em produção a validação de ambiente **recusa** o driver local até existir o adaptador de object storage (S3/R2). Não há URL pública: o admin lê pelo endpoint `/v1/admin/professionals/:id/documents/:kind`, e cada acesso gera registro em `audit_logs`. A verificação é manual (painel admin); um `KycProvider` automático (biometria) fica para a fase de lançamento, com autorização.
+
+### DEC-021 — CPF criptografado + hash para unicidade
+
+2026-11-30 · aceita
+Decisão: CPF em AES-256-GCM (`DATA_ENCRYPTION_KEY`, formato versionado `v1.`) e um HMAC-SHA256 com chave separada (`DOCUMENT_HASH_KEY`) em coluna única — impede o mesmo CPF em duas contas sem descriptografar. A API só devolve os 4 últimos dígitos.
+
+### DEC-022 — O que o profissional pode editar após enviar
+
+2026-11-30 · aceita
+Decisão: em `DRAFT`/`REJECTED` tudo é editável (editar um cadastro reprovado volta para `DRAFT`). Em análise, nada muda. Aprovado, pode alterar nome de exibição, bio, área e raio; CPF, nascimento e serviços só via suporte (evita trocar para categoria que exige antecedentes sem nova verificação).
+
+### DEC-023 — Migrations em ambiente não interativo
+
+2026-11-30 · aceita
+Contexto: `prisma migrate dev` recusa rodar sem TTY quando a mudança tem aviso (ex.: índice único).
+Decisão: gerar o SQL com `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` numa pasta `prisma/migrations/<timestamp>_<nome>/`, revisar e aplicar com `prisma migrate deploy` (dev e teste). Confirmar ausência de drift repetindo o diff (saída vazia).

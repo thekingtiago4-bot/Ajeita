@@ -72,6 +72,14 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Verificação de e-mail antes de qualquer uso para recuperação.
 - Limpeza periódica de `otp_challenges` e `sessions` expiradas; endpoints LGPD de exportação/exclusão.
 
+### Sprint 4 — cadastro profissional
+
+- CPF criptografado (AES-256-GCM) + hash com chave própria para unicidade; API expõe só os 4 últimos dígitos (DEC-021).
+- Upload de documentos: limite de 8 MB, tipo por _magic bytes_ (rejeita script disfarçado de .jpg), chave de armazenamento gerada no servidor, proteção contra _path traversal_ testada, arquivos com permissão 0600.
+- Documentos só legíveis por ADMIN/SUPPORT; todo acesso auditado (`kyc.view`). Aprovação/reprovação auditadas.
+- Produção recusa `STORAGE_DRIVER=local` e chaves de dev (`DATA_ENCRYPTION_KEY`, `DOCUMENT_HASH_KEY`).
+- Pendente: remover EXIF/GPS das imagens no servidor (hoje o app pede `exif: false`), antivírus em uploads, política de retenção/exclusão dos documentos KYC.
+
 ## 7. Checklist por PR
 
 - [ ] Entrada validada com zod

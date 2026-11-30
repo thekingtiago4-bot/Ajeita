@@ -7,3 +7,4 @@ export * from './pricing.js';
 export * from './rating.js';
 export * from './schemas.js';
 export * from './catalog.js';
+export * from './professional.js';

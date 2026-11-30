@@ -15,6 +15,8 @@ const defaultCodes: Record<number, string> = {
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
   409: 'CONFLICT',
+  413: 'UPLOAD_TOO_LARGE',
+  415: 'UPLOAD_INVALID_TYPE',
   422: 'UNPROCESSABLE',
   429: 'RATE_LIMITED',
 };
@@ -23,6 +25,7 @@ const defaultMessages: Record<number, string> = {
   401: 'Faça login para continuar.',
   403: 'Você não tem permissão para esta ação.',
   404: 'Não encontramos o que você procurou.',
+  413: 'Arquivo muito grande (máximo 8 MB).',
   429: 'Muitas tentativas. Aguarde um pouco e tente de novo.',
 };
 
