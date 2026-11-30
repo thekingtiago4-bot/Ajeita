@@ -4,7 +4,8 @@ import { Pressable, View } from 'react-native';
 import { useDefaultAddress } from '@/features/addresses/useAddresses';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useCategories } from '@/features/catalog/useCategories';
-import { FEATURED_PROS } from '@/lib/demo';
+import { ApproximateNotice, CardsSkeleton, NeedsAddress } from '@/features/search/SearchStates';
+import { toCard, useProfessionalSearch, useSearchOrigin } from '@/features/search/useSearch';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Banner, CategoryTile, Icon, ProCard, Screen, Section, Text } from '@/ui';
 
@@ -33,6 +34,9 @@ export function HomeScreen() {
   const urgent = URGENT_SHORTCUTS.map((s) => bySlug.get(s)).filter((c) => c !== undefined);
   const featured = FEATURED.map((s) => bySlug.get(s)).filter((c) => c !== undefined);
   const firstName = me?.name?.split(' ')[0];
+  const { origin, approximate } = useSearchOrigin();
+  const nearby = useProfessionalSearch({ origin, sort: 'relevance', limit: 3 });
+  const top = nearby.data?.pages[0]?.items ?? [];
 
   return (
     <Screen>
@@ -171,15 +175,26 @@ export function HomeScreen() {
       </Section>
 
       <Section title="Bem avaliados perto de você">
-        <View style={{ gap: t.space[3] }}>
-          {FEATURED_PROS.map((p) => (
-            <ProCard
-              key={p.id}
-              pro={p}
-              onPress={() => router.push({ pathname: '/pro/[id]', params: { id: p.id } })}
-            />
-          ))}
-        </View>
+        {!origin ? (
+          <NeedsAddress />
+        ) : nearby.isPending ? (
+          <CardsSkeleton />
+        ) : top.length === 0 ? (
+          <Text tone="secondary">
+            Ainda não temos profissionais atendendo seu endereço. Estamos chegando na sua região.
+          </Text>
+        ) : (
+          <View style={{ gap: t.space[3] }}>
+            {approximate ? <ApproximateNotice /> : null}
+            {top.map((p) => (
+              <ProCard
+                key={p.id}
+                pro={toCard(p)}
+                onPress={() => router.push({ pathname: '/pro/[id]', params: { id: p.id } })}
+              />
+            ))}
+          </View>
+        )}
       </Section>
 
       <Banner message="Você paga pelo app. O valor só é liberado para o profissional quando você confirmar o serviço." />

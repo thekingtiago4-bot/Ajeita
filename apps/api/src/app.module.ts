@@ -8,6 +8,8 @@ import { AddressesModule } from './modules/addresses/addresses.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { ProfessionalsModule } from './modules/professionals/professionals.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
+import { SearchModule } from './modules/search/search.module.js';
+import { GeocodingModule } from './modules/geocoding/geocoding.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -43,11 +45,13 @@ export class AppModule {
         SmsModule,
         StorageModule,
         AuditModule,
+        GeocodingModule,
         AuthModule,
         HealthModule,
         UsersModule,
         AddressesModule,
         ProfessionalsModule,
+        SearchModule,
         CatalogModule,
         AdminModule,
       ],

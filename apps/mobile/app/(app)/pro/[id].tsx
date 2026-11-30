@@ -3,7 +3,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { demoPro } from '@/lib/demo';
+import { summarizeAvailability } from '@/features/pro/availabilitySummary';
+import { usePublicProfessional, useSearchOrigin } from '@/features/search/useSearch';
+import { ApiError } from '@/lib/api-client';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   Avatar,
@@ -13,10 +15,12 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorState,
   Icon,
   PriceTag,
   RatingSummary,
   ScreenHeader,
+  Skeleton,
   Text,
 } from '@/ui';
 
@@ -38,30 +42,66 @@ const duration = (min: number) =>
   min < 60
     ? `${min} min`
     : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, '0') : ''}`;
+const memberSince = (iso: string) =>
+  new Date(iso).toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'America/Sao_Paulo',
+  });
 
 export default function ProProfileScreen() {
   const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const pro = demoPro(id ?? '');
+  const { origin } = useSearchOrigin();
+  const { data: pro, isPending, isError, error, refetch } = usePublicProfessional(id ?? '', origin);
   const [selected, setSelected] = useState(0);
   const [ctaPressed, setCtaPressed] = useState(false);
 
-  if (!pro) {
+  if (isPending) {
+    return (
+      <SafeAreaView
+        style={{
+          flex: 1,
+          backgroundColor: t.colors.bg,
+          paddingHorizontal: t.size.screenGutter,
+          gap: t.space[4],
+        }}
+      >
+        <ScreenHeader />
+        <View style={{ alignItems: 'center', gap: t.space[3] }}>
+          <Skeleton width={78} height={78} radius={39} />
+          <Skeleton width="55%" height={24} />
+          <Skeleton width="40%" />
+        </View>
+        <Skeleton height={80} radius={t.radius.lg} />
+        <Skeleton height={140} radius={t.radius.lg} />
+      </SafeAreaView>
+    );
+  }
+  if (isError || !pro) {
+    const gone = error instanceof ApiError && error.code === 'PROFESSIONAL_NOT_FOUND';
     return (
       <SafeAreaView
         style={{ flex: 1, backgroundColor: t.colors.bg, paddingHorizontal: t.size.screenGutter }}
       >
         <ScreenHeader />
-        <EmptyState
-          title="Perfil indisponível"
-          actionLabel="Voltar ao início"
-          onAction={() => router.replace('/')}
-        />
+        {gone ? (
+          <EmptyState
+            title="Perfil indisponível"
+            body="Este profissional não está atendendo pelo Ajeita no momento."
+            actionLabel="Voltar ao início"
+            onAction={() => router.replace('/')}
+          />
+        ) : (
+          <ErrorState onRetry={() => void refetch()} />
+        )}
       </SafeAreaView>
     );
   }
+
   const pkg = pro.packages[selected];
   const hasReviews = pro.ratingCount > 0;
+  const crafts = pro.categories.map((c) => c.name).join(' · ');
 
   return (
     <SafeAreaView
@@ -77,21 +117,33 @@ export default function ProProfileScreen() {
       >
         <ScreenHeader />
         <View style={{ alignItems: 'center', gap: t.space[2] }}>
-          <Avatar name={pro.name} verified={pro.verified} size="lg" />
+          <Avatar name={pro.displayName} uri={pro.avatarUrl} verified={pro.verified} size="lg" />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space[2] }}>
-            <Text variant="title1">{pro.name}</Text>
+            <Text variant="title1" align="center">
+              {pro.displayName}
+            </Text>
             {pro.verified ? (
               <Icon name="SealCheck" size={22} weight="fill" color={t.colors.primary} />
             ) : null}
           </View>
-          <Text tone="secondary">
-            {pro.craft} · {pro.distanceKm.toLocaleString('pt-BR')} km de você
+          <Text tone="secondary" align="center">
+            {crafts}
+            {pro.distanceKm !== null
+              ? ` · ${pro.distanceKm.toLocaleString('pt-BR')} km de você`
+              : ''}
           </Text>
-          <View style={{ flexDirection: 'row', gap: t.space[2] }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: t.space[2],
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+            }}
+          >
             {pro.verified ? (
               <Badge label="Identidade verificada" tone="brand" icon="ShieldCheck" />
             ) : null}
-            {!hasReviews ? <Badge label="Novo no Ajeita" tone="info" /> : null}
+            {pro.completedJobs < 10 ? <Badge label="Novo no Ajeita" tone="info" /> : null}
           </View>
         </View>
 
@@ -101,7 +153,11 @@ export default function ProProfileScreen() {
               value={
                 hasReviews ? formatRating(bayesianRating(pro.ratingSum, pro.ratingCount)) : '—'
               }
-              label={hasReviews ? `${pro.ratingCount} avaliações` : 'sem avaliações'}
+              label={
+                hasReviews
+                  ? `${pro.ratingCount.toLocaleString('pt-BR')} avaliações`
+                  : 'sem avaliações'
+              }
             />
             <View
               style={{ width: 1, backgroundColor: t.colors.border, marginVertical: t.space[3] }}
@@ -110,57 +166,72 @@ export default function ProProfileScreen() {
             <View
               style={{ width: 1, backgroundColor: t.colors.border, marginVertical: t.space[3] }}
             />
-            <Stat value={`${pro.responseMinutes} min`} label="tempo de resposta" />
+            <Stat
+              value={pro.avgResponseMin !== null ? `${pro.avgResponseMin} min` : '—'}
+              label="tempo de resposta"
+            />
           </View>
         </Card>
 
         <View style={{ gap: t.space[2] }}>
           <Text variant="title3">Sobre</Text>
-          <Text tone="secondary">{pro.bio}</Text>
-          <Text variant="bodySm" tone="secondary">
-            {pro.yearsExperience} anos de experiência
-          </Text>
+          {pro.bio ? <Text tone="secondary">{pro.bio}</Text> : null}
+          <View style={{ gap: t.space[2], marginTop: t.space[1] }}>
+            <InfoRow icon="Clock" text={summarizeAvailability(pro.availability)} />
+            <InfoRow
+              icon="MapPin"
+              text={`Atende até ${pro.serviceRadiusKm} km do ponto de partida`}
+            />
+            <InfoRow
+              icon="CalendarBlank"
+              text={`No Ajeita desde ${memberSince(pro.memberSince)}`}
+            />
+          </View>
         </View>
 
-        <View style={{ gap: t.space[3] }}>
-          <Text variant="title3">Pacotes com preço fechado</Text>
-          {pro.packages.map((p, i) => {
-            const active = i === selected;
-            return (
-              <Pressable
-                key={p.title}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => setSelected(i)}
-                style={{
-                  borderRadius: t.radius.lg,
-                  borderWidth: active ? 2 : 1,
-                  borderColor: active ? t.colors.primary : t.colors.border,
-                  backgroundColor: active ? t.colors.primarySubtle : t.colors.surface,
-                  padding: t.space[4],
-                  flexDirection: 'row',
-                  gap: t.space[3],
-                }}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="bodyStrong">{p.title}</Text>
-                  <Text variant="bodySm" tone="secondary">
-                    {p.description}
-                  </Text>
-                  <View
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}
-                  >
-                    <Icon name="Timer" size={14} color={t.colors.textSecondary} />
-                    <Text variant="caption" tone="secondary">
-                      cerca de {duration(p.durationMin)}
-                    </Text>
+        {pro.packages.length > 0 ? (
+          <View style={{ gap: t.space[3] }}>
+            <Text variant="title3">Pacotes com preço fechado</Text>
+            {pro.packages.map((p, i) => {
+              const active = i === selected;
+              return (
+                <Pressable
+                  key={p.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setSelected(i)}
+                  style={{
+                    borderRadius: t.radius.lg,
+                    borderWidth: active ? 2 : 1,
+                    borderColor: active ? t.colors.primary : t.colors.border,
+                    backgroundColor: active ? t.colors.primarySubtle : t.colors.surface,
+                    padding: t.space[4],
+                    flexDirection: 'row',
+                    gap: t.space[3],
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="bodyStrong">{p.title}</Text>
+                    {p.description ? (
+                      <Text variant="bodySm" tone="secondary">
+                        {p.description}
+                      </Text>
+                    ) : null}
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}
+                    >
+                      <Icon name="Timer" size={14} color={t.colors.textSecondary} />
+                      <Text variant="caption" tone="secondary">
+                        cerca de {duration(p.durationMin)}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <PriceTag cents={p.priceCents} size="sm" />
-              </Pressable>
-            );
-          })}
-        </View>
+                  <PriceTag cents={p.priceCents} size="sm" />
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         <View style={{ gap: t.space[3] }}>
           <View
@@ -171,14 +242,14 @@ export default function ProProfileScreen() {
               <RatingSummary ratingSum={pro.ratingSum} ratingCount={pro.ratingCount} compact />
             ) : null}
           </View>
-          {hasReviews ? (
+          {pro.reviews.length > 0 ? (
             pro.reviews.map((r) => (
-              <Card key={r.author} variant="raised">
+              <Card key={r.id}>
                 <View style={{ gap: t.space[2] }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text variant="bodySmStrong">{r.author}</Text>
+                    <Text variant="bodySmStrong">{r.authorFirstName}</Text>
                     <Text variant="caption" tone="secondary">
-                      {r.when}
+                      {new Date(r.publishedAt).toLocaleDateString('pt-BR')}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 2 }}>
@@ -192,28 +263,20 @@ export default function ProProfileScreen() {
                       />
                     ))}
                   </View>
-                  <Text variant="bodySm">{r.text}</Text>
-                  <View style={{ flexDirection: 'row', gap: t.space[2], flexWrap: 'wrap' }}>
-                    {r.tags.map((tag) => (
-                      <Badge key={tag} label={tag} />
-                    ))}
-                  </View>
+                  {r.comment ? <Text variant="bodySm">{r.comment}</Text> : null}
                 </View>
               </Card>
             ))
           ) : (
             <Card variant="flat">
               <Text variant="bodySm" tone="secondary">
-                Ainda sem avaliações. Profissionais novos passam pela mesma verificação de
-                identidade.
+                {hasReviews
+                  ? 'Os comentários aparecem aqui assim que forem publicados.'
+                  : 'Ainda sem avaliações. Profissionais novos passam pela mesma verificação de identidade.'}
               </Text>
             </Card>
           )}
         </View>
-
-        <Text variant="caption" tone="secondary" align="center">
-          Perfil de demonstração.
-        </Text>
       </ScrollView>
       {ctaPressed ? (
         <View style={{ paddingHorizontal: t.size.screenGutter, paddingBottom: t.space[2] }}>
@@ -226,15 +289,31 @@ export default function ProProfileScreen() {
       ) : null}
       <BottomBar row>
         <View style={{ flex: 1 }}>
-          <Text variant="caption" tone="secondary">
-            {pkg?.title.split(' — ')[1] ?? 'a partir de'}
+          <Text variant="caption" tone="secondary" numberOfLines={1}>
+            {pkg ? pkg.title : 'Orçamento sem compromisso'}
           </Text>
           <Text variant="title2" tabular>
-            {formatBRL(pkg?.priceCents ?? pro.startingPriceCents)}
+            {pkg ? formatBRL(pkg.priceCents) : 'Sob consulta'}
           </Text>
         </View>
-        <Button label="Contratar" size="lg" onPress={() => setCtaPressed(true)} />
+        <Button
+          label={pkg ? 'Contratar' : 'Pedir orçamento'}
+          size="lg"
+          onPress={() => setCtaPressed(true)}
+        />
       </BottomBar>
     </SafeAreaView>
+  );
+}
+
+function InfoRow({ icon, text }: { icon: 'Clock' | 'MapPin' | 'CalendarBlank'; text: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: t.space[2], alignItems: 'center' }}>
+      <Icon name={icon} size={18} color={t.colors.textSecondary} />
+      <Text variant="bodySm" tone="secondary" style={{ flex: 1 }}>
+        {text}
+      </Text>
+    </View>
   );
 }

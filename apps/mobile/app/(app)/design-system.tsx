@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { DEMO_PROS } from '@/lib/demo';
+import { type ProCardData } from '@/ui/ProCard';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   Avatar,
@@ -21,7 +21,33 @@ import {
   TextField,
 } from '@/ui';
 
-/** Living component gallery (DESIGN_SYSTEM §7). Dev-only entry from Home. */
+/** Static samples for the component gallery only (never shown to users). */
+const SAMPLE_PROS: ProCardData[] = [
+  {
+    id: 's1',
+    name: 'Josué Andrade',
+    craft: 'Marido de aluguel',
+    verified: true,
+    distanceKm: 2,
+    ratingSum: 645,
+    ratingCount: 132,
+    completedJobs: 318,
+    startingPriceCents: 9000,
+  },
+  {
+    id: 's2',
+    name: 'Caio Prates',
+    craft: 'Piscineiro',
+    verified: true,
+    distanceKm: 4.5,
+    ratingSum: 0,
+    ratingCount: 0,
+    completedJobs: 0,
+    startingPriceCents: 12000,
+  },
+];
+
+/** Living component gallery (DESIGN_SYSTEM §7). Dev-only entry from the account tab. */
 export default function DesignSystemScreen() {
   const t = useTheme();
   const [chip, setChip] = useState('Hoje');
@@ -102,7 +128,7 @@ export default function DesignSystemScreen() {
       </Section>
 
       <Section title="Cards e listas">
-        {DEMO_PROS.slice(0, 2).map((p) => (
+        {SAMPLE_PROS.map((p) => (
           <ProCard key={p.id} pro={p} />
         ))}
         <Card>

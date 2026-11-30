@@ -30,24 +30,23 @@ export function ProCard({ pro, onPress }: { pro: ProCardData; onPress?: () => vo
       <View style={{ flexDirection: 'row', gap: t.space[3] }}>
         <Avatar name={pro.name} uri={pro.avatarUrl} verified={pro.verified} />
         <View style={{ flex: 1, gap: 2 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: t.space[2],
-              flexWrap: 'wrap',
-            }}
-          >
-            <Text variant="bodyStrong" numberOfLines={1}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space[1] }}>
+            <Text variant="bodyStrong" numberOfLines={1} style={{ flexShrink: 1 }}>
               {pro.name}
             </Text>
             {pro.verified ? (
               <Icon name="SealCheck" size={16} weight="fill" color={t.colors.primary} />
             ) : null}
           </View>
-          <Text variant="bodySm" tone="secondary" numberOfLines={1}>
-            {pro.craft} · {distance}
-          </Text>
+          <View style={{ flexDirection: 'row' }}>
+            <Text variant="bodySm" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {pro.craft}
+            </Text>
+            {/* Distance never truncates: it is the key decision info on a card. */}
+            <Text variant="bodySm" tone="secondary" numberOfLines={1} style={{ flexShrink: 0 }}>
+              {`\u00A0· ${distance}`}
+            </Text>
+          </View>
           <RatingSummary
             ratingSum={pro.ratingSum}
             ratingCount={pro.ratingCount}

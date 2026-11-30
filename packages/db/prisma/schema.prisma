@@ -117,21 +117,28 @@ model Consent {
   @@map("consents")
 }
 
+enum LocationSource {
+  GPS
+  CITY
+}
+
 model Address {
-  id         String                                 @id @default(uuid()) @db.Uuid
-  userId     String                                 @map("user_id") @db.Uuid
-  label      String?
-  street     String
-  number     String
-  complement String?
-  district   String
-  city       String
-  state      String                                 @db.Char(2)
-  zip        String                                 @db.VarChar(9)
-  location   Unsupported("geography(Point, 4326)")?
-  isDefault  Boolean                                @default(false) @map("is_default")
-  createdAt  DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String                                 @id @default(uuid()) @db.Uuid
+  userId         String                                 @map("user_id") @db.Uuid
+  label          String?
+  street         String
+  number         String
+  complement     String?
+  district       String
+  city           String
+  state          String                                 @db.Char(2)
+  zip            String                                 @db.VarChar(9)
+  location       Unsupported("geography(Point, 4326)")?
+  /// GPS = device position; CITY = approximate city centroid from the geocoder.
+  locationSource LocationSource?                        @map("location_source")
+  isDefault      Boolean                                @default(false) @map("is_default")
+  createdAt      DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   requests ServiceRequest[]
@@ -240,6 +247,8 @@ model ProfessionalProfile {
   acceptanceRateBps Int                                    @default(10000) @map("acceptance_rate_bps")
   avgResponseSec    Int?                                   @map("avg_response_sec")
   proPlanUntil      DateTime?                              @map("pro_plan_until") @db.Timestamptz(3)
+  /// Denormalized "last seen" (login/refresh) for search recency ranking (DEC-024).
+  lastActiveAt      DateTime?                              @map("last_active_at") @db.Timestamptz(3)
   verifiedAt        DateTime?                              @map("verified_at") @db.Timestamptz(3)
   createdAt         DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)

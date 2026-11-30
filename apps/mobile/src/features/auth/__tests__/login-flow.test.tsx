@@ -80,7 +80,9 @@ describe('login flow (router + API contract)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Criar conta' }));
 
     expect(await screen.findByText(/Carla\.\s*O que vamos ajeitar hoje\?/)).toBeOnTheScreen();
-    expect(screen.getByText('Adicionar endereço')).toBeOnTheScreen();
+    // Without an address, both the header and the nearby section invite the user to add one.
+    expect(screen.getAllByText('Adicionar endereço')).toHaveLength(2);
+    expect(screen.getByText(/Adicione um endereço para ver profissionais/)).toBeOnTheScreen();
 
     const otp = calls.find((c) => c.url.endsWith('/auth/otp/request'));
     expect(otp?.body).toEqual({ phone: '+5511987654321' });

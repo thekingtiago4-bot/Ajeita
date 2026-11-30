@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 4 concluídas._
+_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 concluídas._
 
 ## Resumo
 
@@ -48,12 +48,22 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 4 concluídas._
 - Modo profissional (troca no Perfil, persistida no aparelho, só com papel `PROFESSIONAL`): abas Agenda · Pedidos · Mensagens · Ganhos · Perfil; editor de horários por dia com presets; pacotes com cálculo do valor líquido pela comissão real da categoria.
 - Infra de testes: corrida entre `db#build` e `db#lint` no turbo corrigida (dependência explícita).
 
-## Testes executados (saída real, 2026-11-30, após a Sprint 4)
+**Sprint 5 — busca e geolocalização:**
+
+- `GET /v1/search/professionals` (pública): aprovados cuja área cobre o endereço, filtro por categoria, ordenação Recomendados/Mais perto/Melhor avaliados/Menor preço, cursor, total na região; distância arredondada (privacidade). Ranking do PRODUCT §5 em `@ajeita/shared`.
+- `GET /v1/professionals/:id` (pública): perfil sem dados sensíveis, pacotes ativos, horários, avaliações publicadas.
+- Geocodificação offline por cidade para endereços sem GPS (`location_source`), com aviso de "distâncias aproximadas" no app.
+- `pnpm db:seed:demo`: 60 profissionais fictícios aprovados na região da Av. Paulista (idempotente, recusa produção).
+- App do cliente 100% com dados reais: Home ("Bem avaliados perto de você"), categoria com rolagem infinita e ordenação, perfil do profissional. `apps/mobile/src/lib/demo.ts` removido (critério de aceite).
+- Desempenho: p95 de 479 → **59 ms** com 10 mil profissionais (DEC-024).
+
+## Testes executados (saída real, 2026-11-30, após a Sprint 5)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
-- **171 testes**: tokens 28 · shared 58 · API 61 (16 unitários + 45 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 24 (inclui fluxos de cadastro de cliente e de profissional no roteador real).
+- **190 testes**: tokens 28 · shared 64 · API 71 (18 unitários + 53 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 27.
+- Benchmark `pnpm --filter @ajeita/api perf:search` (fora do CI): 10 mil profissionais → p50 37 ms, p95 59 ms, p99 76 ms.
 - `pnpm audit --prod --audit-level high` → 0 alta/crítica.
-- Teste visual de ponta a ponta com a API real (Playwright, 360 e 412 dp): login → cadastro profissional completo com upload real de documento e selfie → envio → **aprovação pelo endpoint admin** → modo profissional → horários → pacote. Zero erros de página. Capturas em `docs/screens/pro/`.
+- Teste visual com API real + seed de demonstração (Playwright, 360 e 412 dp): login → endereço por GPS → Home com profissionais próximos → categoria com ordenação → perfil → categoria urgente. Zero erros de página. Capturas em `docs/screens/search/`.
 
 ## Arquivos principais
 
@@ -68,7 +78,7 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 4 concluídas._
 - Aprovação de profissionais só via API (sem tela): o painel web de admin é a Sprint 9 (considerar antecipar uma tela mínima de fila).
 - GitHub Pages está ativado no repositório e falhando no próprio GitHub (`HttpError: Not Found` no deploy); não faz parte do projeto — pode ser desativado em Settings → Pages.
 - Itens de segurança pendentes listados em SECURITY §6 (Redis no throttler, orçamento de SMS, tolerância a refresh paralelo etc.).
-- Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS; botões de contratar exibem aviso de "próxima atualização".
+- Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS;
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
@@ -84,10 +94,11 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 5 (catálogo, busca e geolocalização)
+## Próxima tarefa prioritária — Sprint 6 (solicitações, propostas e agendamentos)
 
-1. API pública de busca: `GET /v1/search/professionals?category=&lat=&lng=` — profissionais `APPROVED` cuja área (`ST_DWithin(base_location, ponto, service_radius_m)`) cobre o endereço do cliente; ranking do PRODUCT §5 (nota bayesiana, distância, volume, recência); paginação por cursor.
-2. Perfil público do profissional: `GET /v1/professionals/:id` (sem dados sensíveis) + pacotes ativos + horários.
-3. App do cliente: trocar `src/lib/demo.ts` pela busca real (critério de aceite: arquivo removido); estados vazio "ainda não atendemos sua região".
-4. Seed de desenvolvimento com ~50 profissionais fictícios aprovados em uma cidade, para demo e testes de desempenho (p95 < 150 ms com 10k registros).
-5. `GeocodingProvider` (fake + adaptador real com autorização) para geocodificar endereços digitados sem GPS.
+1. `ServiceRequest`: cliente descreve o serviço (perguntas da categoria, fotos, janela de datas, endereço) → notifica profissionais aprovados cuja área cobre o endereço (reusar a fase 1 da busca).
+2. `Proposal`: até 5 por pedido, valor + data + mensagem, validade 24 h; tela "Oportunidades/Pedidos" do profissional.
+3. `Booking` com a máquina de estados de `@ajeita/shared/booking-state` (transições validadas no service + `booking_events`), contratação direta de pacote, cancelamento com `calculateCancellationFee`.
+4. Despacho urgente (ondas de raio, aceite único com lock otimista) — testar concorrência.
+5. App: botões "Pedir orçamentos"/"Contratar"/"Chamar agora" deixam de mostrar aviso; abas Pedidos (cliente) e Agenda/Pedidos (profissional) com dados reais.
+6. Decidir sugestão de produto nº 1 (serviço recorrente) antes de modelar `Booking`.

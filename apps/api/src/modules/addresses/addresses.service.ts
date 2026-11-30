@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   type AddressDto,
   addressInputSchema,
@@ -8,6 +8,7 @@ import {
 import { geoPoint, Prisma } from '@ajeita/db';
 import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
+import { GEOCODING_PROVIDER, type GeocodingProvider } from '../geocoding/geocoding.provider.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 type CreateInput = z.output<typeof addressInputSchema>;
@@ -26,6 +27,7 @@ interface AddressRow {
   lat: number | null;
   lng: number | null;
   is_default: boolean;
+  location_source: 'GPS' | 'CITY' | null;
 }
 
 const toDto = (r: AddressRow): AddressDto => ({
@@ -39,6 +41,7 @@ const toDto = (r: AddressRow): AddressDto => ({
   city: r.city,
   state: r.state,
   location: r.lat !== null && r.lng !== null ? { lat: r.lat, lng: r.lng } : null,
+  locationApproximate: r.location_source === 'CITY',
   isDefault: r.is_default,
 });
 
@@ -47,11 +50,14 @@ const notFound = () =>
 
 @Injectable()
 export class AddressesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(GEOCODING_PROVIDER) private readonly geocoder: GeocodingProvider,
+  ) {}
 
   async list(userId: string): Promise<AddressDto[]> {
     const rows = await this.prisma.db.$queryRaw<AddressRow[]>`
-      SELECT id, label, zip, street, number, complement, district, city, state, is_default,
+      SELECT id, label, zip, street, number, complement, district, city, state, is_default, location_source,
              ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
       FROM addresses WHERE user_id = ${userId}::uuid
       ORDER BY is_default DESC, created_at DESC`;
@@ -66,6 +72,9 @@ export class AddressesService {
   }
 
   async create(userId: string, input: CreateInput): Promise<AddressDto> {
+    const geo = input.location ? null : await this.geocoder.geocode(input);
+    const point = input.location ?? geo?.point;
+    const source = input.location ? 'GPS' : geo ? 'CITY' : null;
     const id = await this.prisma.db.$transaction(async (tx) => {
       // Serialize per user so the max-count check holds under concurrency.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'addr:' + userId}))`;
@@ -98,8 +107,8 @@ export class AddressesService {
         },
         select: { id: true },
       });
-      if (input.location) {
-        await tx.$executeRaw`UPDATE addresses SET location = ${geoPoint(input.location)} WHERE id = ${created.id}::uuid`;
+      if (point && source) {
+        await tx.$executeRaw`UPDATE addresses SET location = ${geoPoint(point)}, location_source = ${source}::"LocationSource" WHERE id = ${created.id}::uuid`;
       }
       return created.id;
     });
@@ -122,7 +131,7 @@ export class AddressesService {
         data: { ...fields, ...(isDefault === true ? { isDefault: true } : {}) },
       });
       if (location) {
-        await tx.$executeRaw`UPDATE addresses SET location = ${geoPoint(location)} WHERE id = ${id}::uuid`;
+        await tx.$executeRaw`UPDATE addresses SET location = ${geoPoint(location)}, location_source = 'GPS' WHERE id = ${id}::uuid`;
       }
     });
     return this.getOwned(userId, id);

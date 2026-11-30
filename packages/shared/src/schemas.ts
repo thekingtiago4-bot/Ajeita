@@ -153,6 +153,8 @@ export interface AddressDto {
   city: string;
   state: string;
   location: LatLng | null;
+  /** True when the point is the city centroid (no GPS); search results are less precise. */
+  locationApproximate: boolean;
   isDefault: boolean;
 }
 

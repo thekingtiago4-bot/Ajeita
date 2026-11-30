@@ -1,10 +1,11 @@
-import { bayesianRating } from '@ajeita/shared';
+import { type SearchSort } from '@ajeita/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { startingPriceOf, useCategories } from '@/features/catalog/useCategories';
-import { demoProsFor } from '@/lib/demo';
+import { ApproximateNotice, CardsSkeleton, NeedsAddress } from '@/features/search/SearchStates';
+import { toCard, useProfessionalSearch, useSearchOrigin } from '@/features/search/useSearch';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   Badge,
@@ -12,6 +13,7 @@ import {
   Button,
   Chip,
   EmptyState,
+  ErrorState,
   Icon,
   PriceTag,
   ProCard,
@@ -19,9 +21,9 @@ import {
   Text,
 } from '@/ui';
 
-type Sort = 'near' | 'rating' | 'price';
-const sorts: Array<[Sort, string]> = [
-  ['near', 'Mais perto'],
+const sorts: Array<[SearchSort, string]> = [
+  ['relevance', 'Recomendados'],
+  ['distance', 'Mais perto'],
   ['rating', 'Melhor avaliados'],
   ['price', 'Menor preço'],
 ];
@@ -29,22 +31,15 @@ const sorts: Array<[Sort, string]> = [
 export default function CategoryScreen() {
   const t = useTheme();
   const { slug } = useLocalSearchParams<{ slug: string }>();
-  const { data = [] } = useCategories();
-  const category = data.find((c) => c.slug === slug);
-  const [sort, setSort] = useState<Sort>('near');
+  const { data: categories = [] } = useCategories();
+  const category = categories.find((c) => c.slug === slug);
+  const [sort, setSort] = useState<SearchSort>('relevance');
   const [ctaPressed, setCtaPressed] = useState(false);
+  const { origin, approximate } = useSearchOrigin();
+  const search = useProfessionalSearch({ origin, category: slug, sort });
+  const pros = useMemo(() => search.data?.pages.flatMap((p) => p.items) ?? [], [search.data]);
+  const total = search.data?.pages[0]?.total ?? 0;
   const urgent = category?.mode === 'URGENT';
-
-  const pros = useMemo(() => {
-    const list = [...demoProsFor(slug ?? '')];
-    if (sort === 'rating')
-      list.sort(
-        (a, b) =>
-          bayesianRating(b.ratingSum, b.ratingCount) - bayesianRating(a.ratingSum, a.ratingCount),
-      );
-    if (sort === 'price') list.sort((a, b) => a.startingPriceCents - b.startingPriceCents);
-    return list;
-  }, [slug, sort]);
 
   if (!category) {
     return (
@@ -60,14 +55,31 @@ export default function CategoryScreen() {
       </SafeAreaView>
     );
   }
-
   const price = startingPriceOf(category.slug);
+
+  const listEmpty = !origin ? (
+    <NeedsAddress />
+  ) : search.isPending ? (
+    <CardsSkeleton />
+  ) : search.isError ? (
+    <ErrorState onRetry={() => void search.refetch()} />
+  ) : (
+    <EmptyState
+      icon="MapPin"
+      title="Ainda não há profissionais aqui"
+      body={`Nenhum profissional de ${category.name.toLowerCase()} atende o seu endereço por enquanto. Estamos chegando na sua região.`}
+    />
+  );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.colors.bg }}>
       <FlatList
-        data={pros}
+        data={origin ? pros : []}
         keyExtractor={(p) => p.id}
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          if (search.hasNextPage && !search.isFetchingNextPage) void search.fetchNextPage();
+        }}
         contentContainerStyle={{
           paddingHorizontal: t.size.screenGutter,
           paddingBottom: t.space[8],
@@ -148,38 +160,49 @@ export default function CategoryScreen() {
               ) : null}
             </View>
 
-            <View style={{ gap: t.space[3] }}>
-              <Text variant="title3">Profissionais na sua região</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: t.space[2], paddingHorizontal: t.size.screenGutter }}
-                style={{ marginHorizontal: -t.size.screenGutter }}
-              >
-                {sorts.map(([key, label]) => (
-                  <Chip
-                    key={key}
-                    label={label}
-                    selected={sort === key}
-                    onPress={() => setSort(key)}
-                  />
-                ))}
-              </ScrollView>
-              <Text variant="caption" tone="secondary">
-                Prévia com perfis de demonstração — a busca real por proximidade entra na próxima
-                etapa.
-              </Text>
-            </View>
+            {origin ? (
+              <View style={{ gap: t.space[3] }}>
+                <Text variant="title3">
+                  {search.isSuccess
+                    ? total === 0
+                      ? 'Profissionais na sua região'
+                      : `${total} ${total === 1 ? 'profissional atende' : 'profissionais atendem'} seu endereço`
+                    : 'Profissionais na sua região'}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{
+                    gap: t.space[2],
+                    paddingHorizontal: t.size.screenGutter,
+                  }}
+                  style={{ marginHorizontal: -t.size.screenGutter }}
+                >
+                  {sorts.map(([key, label]) => (
+                    <Chip
+                      key={key}
+                      label={label}
+                      selected={sort === key}
+                      onPress={() => setSort(key)}
+                    />
+                  ))}
+                </ScrollView>
+                {approximate ? <ApproximateNotice /> : null}
+              </View>
+            ) : null}
           </View>
         }
         renderItem={({ item }) => (
           <ProCard
-            pro={item}
+            pro={toCard(item)}
             onPress={() => router.push({ pathname: '/pro/[id]', params: { id: item.id } })}
           />
         )}
-        ListEmptyComponent={
-          <EmptyState title="Ninguém por aqui ainda" body="Estamos chegando na sua região." />
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={
+          search.isFetchingNextPage ? (
+            <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space[4] }} />
+          ) : undefined
         }
       />
     </SafeAreaView>

@@ -8,6 +8,15 @@ export default defineConfig({
   plugins,
   test: {
     projects: [
+      {
+        test: {
+          name: 'perf',
+          include: ['perf/**/*.perf.ts'],
+          testTimeout: 600_000,
+          hookTimeout: 600_000,
+          globalSetup: ['test/global-setup.ts'],
+        },
+      },
       { test: { name: 'unit', include: ['src/**/*.test.ts', 'test/**/*.unit.test.ts'] } },
       {
         test: {

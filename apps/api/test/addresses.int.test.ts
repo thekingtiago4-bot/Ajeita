@@ -44,10 +44,16 @@ describe('addresses (integration)', () => {
     expect(a.location?.lng).toBeCloseTo(-46.6559, 4);
   });
 
-  it('accepts addresses without coordinates (geocoded later)', async () => {
+  it('geocodes addresses without GPS to an approximate city point', async () => {
     const { auth } = await authAs(app);
     const { location: _omit, ...rest } = paulista;
-    expect((await create(auth, rest)).location).toBeNull();
+    const approx = await create(auth, rest);
+    expect(approx.locationApproximate).toBe(true);
+    expect(approx.location?.lat).toBeCloseTo(-23.55, 1);
+    const gps = await create(auth, paulista);
+    expect(gps.locationApproximate).toBe(false);
+    const unknown = await create(auth, { ...rest, city: 'Cidade Sem Cadastro' });
+    expect(unknown).toMatchObject({ location: null, locationApproximate: false });
   });
 
   it('keeps exactly one default address', async () => {

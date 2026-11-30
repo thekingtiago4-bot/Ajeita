@@ -8,3 +8,5 @@ export * from './rating.js';
 export * from './schemas.js';
 export * from './catalog.js';
 export * from './professional.js';
+export * from './ranking.js';
+export * from './search.js';

@@ -7,6 +7,7 @@ import { type Server } from 'node:http';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/bootstrap.js';
 import { loadEnv } from '../src/config/env.js';
+import { geoPoint } from '@ajeita/db';
 import { TokenService } from '../src/modules/auth/token.service.js';
 import { PrismaService } from '../src/modules/prisma/prisma.service.js';
 
@@ -116,3 +117,65 @@ export const FAKE_JPEG = Buffer.concat([
   Buffer.alloc(256, 7),
 ]);
 export const FAKE_PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(256, 7)]);
+
+/** Inserts an APPROVED professional directly (bypasses onboarding) for search tests. */
+export async function createApprovedPro(
+  app: INestApplication,
+  opts: {
+    name: string;
+    at: { lat: number; lng: number };
+    radiusKm?: number;
+    categories: string[];
+    ratingSum?: number;
+    ratingCount?: number;
+    completedJobs?: number;
+    status?: 'APPROVED' | 'PENDING_REVIEW' | 'SUSPENDED';
+    userStatus?: 'ACTIVE' | 'SUSPENDED';
+    packagePriceCents?: number;
+  },
+): Promise<string> {
+  const db = app.get(PrismaService).db;
+  const user = await db.user.create({
+    data: {
+      phone: nextPhone(),
+      name: opts.name,
+      roles: ['CLIENT', 'PROFESSIONAL'],
+      status: opts.userStatus ?? 'ACTIVE',
+    },
+  });
+  const cats = await db.serviceCategory.findMany({ where: { slug: { in: opts.categories } } });
+  const p = await db.professionalProfile.create({
+    data: {
+      userId: user.id,
+      displayName: opts.name,
+      status: opts.status ?? 'APPROVED',
+      verifiedAt: new Date(),
+      lastActiveAt: new Date(),
+      serviceRadiusM: (opts.radiusKm ?? 10) * 1000,
+      ratingSum: opts.ratingSum ?? 0,
+      ratingCount: opts.ratingCount ?? 0,
+      completedJobs: opts.completedJobs ?? 0,
+      documentEncrypted: 'v1.secret',
+      documentLast4: '0000',
+      categories: { create: cats.map((c) => ({ categoryId: c.id, yearsExperience: 5 })) },
+    },
+  });
+  await db.$executeRaw`UPDATE professional_profiles SET base_location = ${geoPoint(opts.at)} WHERE id = ${p.id}::uuid`;
+  if (opts.packagePriceCents && cats[0]) {
+    await db.servicePackage.create({
+      data: {
+        professionalId: p.id,
+        categoryId: cats[0].id,
+        title: 'Pacote',
+        priceCents: opts.packagePriceCents,
+        durationMin: 60,
+      },
+    });
+  }
+  return p.id;
+}
+
+/** Point `km` kilometers north of `from` (good enough at city scale). */
+export function northOf(from: { lat: number; lng: number }, km: number) {
+  return { lat: from.lat + km / 111.32, lng: from.lng };
+}

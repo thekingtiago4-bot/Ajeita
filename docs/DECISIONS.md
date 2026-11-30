@@ -139,3 +139,24 @@ Decisão: em `DRAFT`/`REJECTED` tudo é editável (editar um cadastro reprovado 
 2026-11-30 · aceita
 Contexto: `prisma migrate dev` recusa rodar sem TTY quando a mudança tem aviso (ex.: índice único).
 Decisão: gerar o SQL com `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` numa pasta `prisma/migrations/<timestamp>_<nome>/`, revisar e aplicar com `prisma migrate deploy` (dev e teste). Confirmar ausência de drift repetindo o diff (saída vazia).
+
+### DEC-024 — Busca geográfica em duas fases, ranking em código compartilhado
+
+2026-11-30 · aceita
+Contexto: o ranking do PRODUCT §5 precisa de componentes normalizados e deve ser testável; o PostGIS não estima a seletividade de `ST_DWithin` com raio por linha (estima 1 linha), e qualquer JOIN/EXISTS com `users` vira loop aninhado com varredura completa (medido: p95 479 ms com 10 mil profissionais).
+Decisão:
+
+- Fase 1: consulta enxuta em `professional_profiles` (pré-filtro com raio constante de 100 km para usar o índice GiST, depois o raio de cada profissional), até 500 candidatos por distância; status da conta conferido numa consulta `id = ANY(...)` separada.
+- Ranking em `@ajeita/shared/ranking.ts` (mesma função testada em unidade), paginação por cursor opaco (offset).
+- Fase 2: nome, categoria e preço só para os itens da página.
+- Recência via coluna desnormalizada `professional_profiles.last_active_at`, atualizada no login e na renovação de sessão.
+- Distâncias públicas arredondadas para cima em passos de 0,5 km (mín. 0,5) para não permitir triangular o ponto-base (geralmente a casa do profissional).
+  Resultado medido (`pnpm --filter @ajeita/api perf:search`, banco local): **10 mil profissionais: p50 37 ms, p95 59 ms** (meta < 150 ms ✓). 50 mil concentrados na mesma região: p95 432 ms ✗.
+  Próximo passo quando a densidade crescer: ordenar candidatos com KNN (`base_location <-> ponto`, usa GiST) e/ou particionar por cidade; cache curto por célula geográfica.
+
+### DEC-025 — Geocodificação: centróide da cidade como fallback, sem serviço externo
+
+2026-11-30 · aceita
+Contexto: endereços digitados sem GPS não têm coordenada; geocodificação por rua exige provedor externo (custo/credencial e envio de endereços a terceiros — requer autorização).
+Decisão: `GeocodingProvider` com adaptador offline de centróides (capitais + região-piloto). O endereço fica marcado `location_source = CITY` e o app avisa "distâncias aproximadas" e sugere usar a localização. Endereços com GPS ficam `GPS`.
+Consequências: busca funciona sem GPS, com precisão de cidade; adaptador de rua entra com autorização (mesma interface).

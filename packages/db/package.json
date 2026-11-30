@@ -17,12 +17,13 @@
   "scripts": {
     "generate": "prisma generate",
     "build": "prisma generate && tsc -p tsconfig.build.json",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
     "seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "seed:demo": "tsx --env-file-if-exists=.env prisma/seed-demo.ts"
   },
   "dependencies": {
     "@ajeita/shared": "workspace:*",
