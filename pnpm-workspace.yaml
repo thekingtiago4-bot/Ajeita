@@ -7,3 +7,6 @@ onlyBuiltDependencies:
   - argon2
   - esbuild
   - prisma
+overrides:
+  # GHSA-7589-6fvf-x4pw (ReDoS) via prisma > @prisma/config > effect@3.20.0. Remove when Prisma bumps it.
+  effect: 3.22.5

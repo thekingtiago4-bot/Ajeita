@@ -48,7 +48,31 @@
 - Backups diários com PITR; teste de restauração trimestral.
 - Logs de auditoria para todas as ações administrativas (imutáveis para o papel SUPPORT).
 
-## 6. Checklist por PR
+## 6. Estado da implementação (Sprint 2)
+
+Revisão independente do módulo de auth feita em 2026-11-30 (subagente de segurança). Corrigido, com teste de regressão:
+
+- Tentativas de OTP reservadas atomicamente (`UPDATE … WHERE attempts < max RETURNING`) — palpites paralelos não passam do limite.
+- Pedidos de OTP serializados por telefone (`pg_advisory_xact_lock`) — cooldown/janela não são contornáveis por concorrência.
+- Respostas não revelam tentativas restantes nem distinguem "expirado" de "bloqueado".
+- Rotas `@Roles` revalidam sessão, status e papéis no banco (DEC-011); JWT com `iss`/`aud`/`exp` obrigatórios.
+- `NODE_ENV` obrigatório (fail-closed); produção recusa segredos de dev, SMS fake e `THROTTLE_DISABLED`.
+- `TRUST_PROXY_HOPS` explícito (nunca `trust proxy = true`).
+- Logs: corpo de requisição, IP e porta redigidos; erros desconhecidos logam só classe/código (sem argumentos Prisma).
+- Refresh com expiração absoluta da família (rotação não estende).
+- `PATCH /me` respeita conta excluída e não gera 500.
+
+Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
+
+- Throttler com armazenamento compartilhado (Redis) para múltiplas instâncias; limite por telefone+dispositivo.
+- Orçamento global diário de SMS (anti SMS-pumping) e alerta de custo.
+- Janela de tolerância para refresh paralelo legítimo (hoje revoga a família).
+- Alerta ao usuário em detecção de reuso de refresh / novo dispositivo.
+- Chave separada para hash de IP; vínculo do desafio OTP ao dispositivo.
+- Verificação de e-mail antes de qualquer uso para recuperação.
+- Limpeza periódica de `otp_challenges` e `sessions` expiradas; endpoints LGPD de exportação/exclusão.
+
+## 7. Checklist por PR
 
 - [ ] Entrada validada com zod
 - [ ] Rota protegida ou `@Public()` justificado

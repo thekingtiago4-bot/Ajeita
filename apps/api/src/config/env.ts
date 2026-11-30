@@ -1,19 +1,73 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3333),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:3000,http://localhost:8081')
-    .transform((v) =>
-      v
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
+const secret = (name: string) => z.string().min(32, `${name} must have at least 32 characters`);
+
+const envSchema = z
+  .object({
+    /** Required, no default: a deploy that forgets it must not boot with dev secrets (fail closed). */
+    NODE_ENV: z.enum(['development', 'test', 'production']),
+    /** Number of reverse-proxy hops to trust for client IP (0 = none). Never "true": X-Forwarded-For is spoofable. */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    PORT: z.coerce.number().int().positive().default(3333),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:3000,http://localhost:8081')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    DATABASE_URL: z
+      .string()
+      .url()
+      .default('postgresql://ajeita:ajeita_dev@localhost:5432/ajeita_dev'),
+    JWT_ACCESS_SECRET: secret('JWT_ACCESS_SECRET').default(
+      'dev-only-access-secret-change-me-0123456789',
     ),
-});
+    JWT_ACCESS_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(900),
+    REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    OTP_PEPPER: secret('OTP_PEPPER').default('dev-only-otp-pepper-change-me-0123456789abc'),
+    OTP_TTL_SEC: z.coerce.number().int().min(60).max(900).default(300),
+    OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+    /** Max OTP requests per phone within OTP_WINDOW_SEC. */
+    OTP_MAX_PER_WINDOW: z.coerce.number().int().min(1).default(3),
+    OTP_WINDOW_SEC: z.coerce.number().int().min(60).default(600),
+    OTP_RESEND_COOLDOWN_SEC: z.coerce.number().int().min(0).default(60),
+    SMS_PROVIDER: z.enum(['fake']).default('fake'),
+    THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),
+    /** Test-only escape hatch so integration suites can issue many auth calls. Rejected outside NODE_ENV=test. */
+    THROTTLE_DISABLED: z.stringbool().default(false),
+  })
+  .superRefine((env, ctx) => {
+    if (env.THROTTLE_DISABLED && env.NODE_ENV !== 'test') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['THROTTLE_DISABLED'],
+        message: 'only allowed when NODE_ENV=test',
+      });
+    }
+    if (env.NODE_ENV !== 'production') return;
+    for (const key of ['JWT_ACCESS_SECRET', 'OTP_PEPPER'] as const) {
+      if (env[key].startsWith('dev-only')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'must be set explicitly in production',
+        });
+      }
+    }
+    if (env.SMS_PROVIDER === 'fake') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_PROVIDER'],
+        message: 'fake SMS provider is not allowed in production',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

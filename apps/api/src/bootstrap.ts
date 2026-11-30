@@ -9,6 +9,12 @@ import { type Env } from './config/env.js';
 /** Shared setup for main.ts and tests, so tests exercise the real pipeline. */
 export function configureApp(app: INestApplication, env: Env): INestApplication {
   app.setGlobalPrefix('v1');
+  if (env.TRUST_PROXY_HOPS > 0) {
+    (app.getHttpAdapter().getInstance() as { set: (k: string, v: unknown) => void }).set(
+      'trust proxy',
+      env.TRUST_PROXY_HOPS,
+    );
+  }
   app.use(helmet());
   app.enableCors({ origin: env.CORS_ORIGINS, credentials: false });
   app.enableShutdownHooks();

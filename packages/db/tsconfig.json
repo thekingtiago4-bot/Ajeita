@@ -1,0 +1,5 @@
+{
+  "extends": "@ajeita/config/tsconfig.lib.json",
+  "compilerOptions": { "rootDir": ".", "noEmit": true, "types": ["node"] },
+  "include": ["src", "prisma/seed.ts", "test", "prisma.config.ts"]
+}

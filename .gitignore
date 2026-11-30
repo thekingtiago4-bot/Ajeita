@@ -15,3 +15,4 @@ ios/
 *.tsbuildinfo
 playwright-report/
 test-results/
+packages/db/src/generated/

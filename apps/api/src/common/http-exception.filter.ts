@@ -51,7 +51,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
         error: { code, message, ...(obj.details !== undefined ? { details: obj.details } : {}) },
       };
     } else {
-      this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+      // Never log raw messages/stacks of unknown errors: Prisma errors embed query arguments (PII).
+      const e = exception as { name?: unknown; code?: unknown; meta?: { target?: unknown } } | null;
+      this.logger.error(
+        `Unhandled ${typeof e?.name === 'string' ? e.name : 'error'}` +
+          (typeof e?.code === 'string' ? ` code=${e.code}` : '') +
+          (e?.meta?.target !== undefined ? ` target=${JSON.stringify(e.meta.target)}` : ''),
+      );
     }
 
     res.status(status).json(body);

@@ -65,3 +65,38 @@ Consequências: diferenciação clara de Uber (preto), iFood (vermelho), Airbnb 
 2026-11-30 · aceita
 Contexto: no ambiente de nuvem do Claude o daemon Docker não está ativo.
 Decisão: `docker-compose.yml` é mantido para desenvolvedores; aqui usamos PostgreSQL 16 + PostGIS instalados localmente. CI usa o serviço `postgis/postgis`.
+
+### DEC-011 — Verificação de sessão: só em rotas com papel exigido
+
+2026-11-30 · aceita (revisada após revisão de segurança)
+Contexto: consultar a sessão no banco a cada requisição custa uma query por chamada; não consultar deixa um token roubado/rebaixado válido por até 15 min.
+Decisão: rotas comuns validam apenas assinatura, `iss`, `aud` e `exp` do JWT (15 min). Rotas com `@Roles(...)` revalidam no banco: família de sessão viva, conta ativa e papéis atuais — admin rebaixado ou sessão revogada perde acesso imediatamente.
+Consequências: em rotas comuns, logout/suspensão levam até 15 min para cortar o acesso. Rotas sensíveis futuras (pagamento, saque) devem usar `@Roles` ou checagem explícita.
+
+### DEC-012 — Ícones Phosphor por import profundo no app
+
+2026-11-30 · aceita
+Contexto: o Metro não faz tree-shaking; importar da raiz de `phosphor-react-native` levou o bundle comum web a 6,4 MB.
+Decisão: registro curado em `apps/mobile/src/ui/icons.ts` com imports de `phosphor-react-native/src/icons/<Nome>`. Novos ícones são adicionados ali; um teste garante cobertura do catálogo.
+Consequências: bundle comum caiu para 830 KB.
+
+### DEC-013 — `THROTTLE_DISABLED` apenas em testes
+
+2026-11-30 · aceita
+Decisão: suítes de integração desligam o rate limit por IP via `THROTTLE_DISABLED=true`; a validação de ambiente recusa a flag fora de `NODE_ENV=test`. Uma suíte específica roda **com** throttling para provar o 429.
+
+### DEC-014 — OTP: novo cadastro não consome o código
+
+2026-11-30 · aceita
+Decisão: se o telefone não tem conta e faltam nome/aceite dos termos, a API responde 422 `AUTH_PROFILE_REQUIRED` sem consumir o código; o app coleta os dados e reenvia o mesmo código. Evita um segundo SMS no cadastro.
+
+### DEC-015 — Seed do catálogo a partir de `@ajeita/shared`
+
+2026-11-30 · aceita
+Decisão: `SERVICE_CATALOG` em `@ajeita/shared` é a fonte do seed (idempotente, por `slug`); em runtime o banco é a fonte de verdade (admin altera comissão/ativação). Web e app usam o catálogo compartilhado só como fallback/conteúdo estático.
+
+### DEC-016 — Override de `effect` (vulnerabilidade transitiva do Prisma)
+
+2026-11-30 · aceita
+Contexto: `prisma > @prisma/config > effect@3.20.0` tem ReDoS (GHSA-7589-6fvf-x4pw, alta).
+Decisão: `overrides.effect = 3.22.5` em `pnpm-workspace.yaml` (mesma major). CLI do Prisma validado (`validate`, `migrate status`, `generate`). Remover quando o Prisma atualizar a dependência.

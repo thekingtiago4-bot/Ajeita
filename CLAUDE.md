@@ -106,8 +106,18 @@ docker compose up -d         # postgres+postgis, redis, minio, mailpit
 pnpm --filter @ajeita/mobile start   # Expo
 ```
 
-Banco local sem Docker (ambiente de nuvem do Claude): `pg_ctlcluster 16 main start` —
-usuário `ajeita`/`ajeita_dev`, bancos `ajeita_dev` e `ajeita_test` (ver `docs/PROJECT_STATUS.md`).
+Banco local sem Docker (ambiente de nuvem do Claude, container novo):
+
+```bash
+apt-get install -y postgresql-16-postgis-3
+pg_ctlcluster 16 main start
+su postgres -c "psql -c \"CREATE USER ajeita WITH PASSWORD 'ajeita_dev' SUPERUSER;\""
+su postgres -c "psql -c 'CREATE DATABASE ajeita_dev OWNER ajeita;' -c 'CREATE DATABASE ajeita_test OWNER ajeita;'"
+cp packages/db/.env.example packages/db/.env && cp apps/api/.env.example apps/api/.env
+pnpm install && pnpm build && pnpm db:deploy && pnpm db:seed
+```
+
+`SUPERUSER` só localmente (CREATE EXTENSION postgis no banco de shadow do Prisma); no Docker/CI o usuário do container já é superusuário.
 
 ## 10. Critérios de qualidade (Definition of Done)
 

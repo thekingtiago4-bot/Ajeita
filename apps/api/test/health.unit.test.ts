@@ -33,10 +33,24 @@ describe('health & error envelope', () => {
 
 describe('loadEnv', () => {
   it('parses CORS origins list', () => {
-    expect(loadEnv({ CORS_ORIGINS: 'http://a, http://b' }).CORS_ORIGINS).toEqual([
+    expect(loadEnv({ NODE_ENV: 'test', CORS_ORIGINS: 'http://a, http://b' }).CORS_ORIGINS).toEqual([
       'http://a',
       'http://b',
     ]);
+  });
+  it('refuses dev secrets, fake SMS and disabled throttling in production', () => {
+    expect(() => loadEnv({ NODE_ENV: 'production' })).toThrow(
+      /JWT_ACCESS_SECRET.*OTP_PEPPER.*SMS_PROVIDER/,
+    );
+    expect(() => loadEnv({ NODE_ENV: 'development', THROTTLE_DISABLED: 'true' })).toThrow(
+      /THROTTLE_DISABLED/,
+    );
+  });
+  it('fails closed when NODE_ENV is missing', () => {
+    expect(() => loadEnv({})).toThrow(/NODE_ENV/);
+  });
+  it('rejects short secrets', () => {
+    expect(() => loadEnv({ NODE_ENV: 'test', JWT_ACCESS_SECRET: 'short' })).toThrow(/at least 32/);
   });
   it('rejects invalid values', () => {
     expect(() => loadEnv({ NODE_ENV: 'staging' })).toThrow(/Invalid environment/);

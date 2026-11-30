@@ -1,17 +1,28 @@
 import 'reflect-metadata';
-import { type Server } from 'node:http';
+import { type ApiErrorBody } from '@ajeita/shared';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { type Server } from 'node:http';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/bootstrap.js';
 import { loadEnv } from '../src/config/env.js';
+import { PrismaService } from '../src/modules/prisma/prisma.service.js';
+
+export const TEST_DATABASE_URL =
+  process.env.TEST_DATABASE_URL ?? 'postgresql://ajeita:ajeita_dev@localhost:5432/ajeita_test';
 
 export async function createTestApp(
   overrides: Record<string, string> = {},
 ): Promise<INestApplication> {
-  const env = loadEnv({ ...process.env, NODE_ENV: 'test', LOG_LEVEL: 'silent', ...overrides });
+  const env = loadEnv({
+    ...process.env,
+    NODE_ENV: 'test',
+    LOG_LEVEL: 'silent',
+    DATABASE_URL: TEST_DATABASE_URL,
+    ...overrides,
+  });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] }).compile();
-  const app = configureApp(moduleRef.createNestApplication(), env);
+  const app = configureApp(moduleRef.createNestApplication({ logger: false }), env);
   await app.init();
   return app;
 }
@@ -19,4 +30,27 @@ export async function createTestApp(
 /** Typed accessor (Nest types getHttpServer() as any). */
 export function http(app: INestApplication): Server {
   return app.getHttpServer() as Server;
+}
+
+/** Wipes all application tables (keeps the migrations table). */
+export async function resetDb(app: INestApplication): Promise<void> {
+  const db = app.get(PrismaService).db;
+  const tables = await db.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'spatial_ref_sys')`;
+  if (tables.length === 0) return;
+  const list = tables.map((t) => `"public"."${t.tablename}"`).join(', ');
+  await db.$executeRawUnsafe(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
+}
+
+let phoneSeq = 0;
+/** Unique valid BR mobile per call, e.g. +5511990000001. */
+export function nextPhone(): string {
+  phoneSeq += 1;
+  return `+55119${String(90_000_000 + phoneSeq).padStart(8, '0')}`;
+}
+
+/** Typed access to the standard error envelope of a supertest response. */
+export function errorOf(res: { body: unknown }): ApiErrorBody['error'] {
+  return (res.body as ApiErrorBody).error;
 }
