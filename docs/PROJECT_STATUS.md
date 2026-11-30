@@ -56,7 +56,8 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0, 1, 2 e 3 concluídas.
 ## Problemas conhecidos / limitações
 
 - **Nome "Ajeita" é provisório:** falta busca no INPI, na Play Store e de domínio (DEC-001). Bloqueia o lançamento, não o desenvolvimento.
-- CI do GitHub ainda não rodou: o repositório não tem remoto. Localmente, o mesmo pipeline passa.
+- Repositório: `github.com/thekingtiago4-bot/ajeita` (branch `main`). **CI do GitHub Actions verde** em 2026-11-30 (run 46377666623: format, build, lint, typecheck, unit, integração com PostGIS, audit). A primeira execução falhou no `format:check` porque o `next build` regenera `apps/web/next-env.d.ts`; corrigido ignorando o arquivo gerado no Prettier.
+- Actions `checkout`/`setup-node`/`pnpm/action-setup` v4 rodam em Node 20 (aviso de descontinuação do GitHub); o Dependabot vai propor as atualizações.
 - Build Docker neste ambiente exigiu injetar a CA do proxy da sessão em um Dockerfile derivado temporário (o Dockerfile do repositório não mudou). Imagem com 420 MB; dá para otimizar (prune do Prisma CLI no runtime).
 - Itens de segurança pendentes listados em SECURITY §6 (Redis no throttler, orçamento de SMS, tolerância a refresh paralelo etc.).
 - Categoria e perfil do profissional usam dados de demonstração (DEC-018) até a Sprint 5; botões de contratar exibem aviso de "próxima atualização".
