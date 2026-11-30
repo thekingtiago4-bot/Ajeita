@@ -4,3 +4,4 @@ pnpm-lock.yaml
 **/.expo
 **/migrations/**/*.sql
 docs/screens
+**/next-env.d.ts
