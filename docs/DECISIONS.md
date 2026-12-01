@@ -160,3 +160,26 @@ Decisão:
 Contexto: endereços digitados sem GPS não têm coordenada; geocodificação por rua exige provedor externo (custo/credencial e envio de endereços a terceiros — requer autorização).
 Decisão: `GeocodingProvider` com adaptador offline de centróides (capitais + região-piloto). O endereço fica marcado `location_source = CITY` e o app avisa "distâncias aproximadas" e sugere usar a localização. Endereços com GPS ficam `GPS`.
 Consequências: busca funciona sem GPS, com precisão de cidade; adaptador de rua entra com autorização (mesma interface).
+
+### DEC-026 — Fuso horário fixo de São Paulo (UTC−3)
+
+2026-12-01 · aceita
+Decisão: datas em UTC no banco e na API; regras de agenda (disponibilidade, horários reserváveis) convertem com deslocamento fixo de −3 h (`@ajeita/shared/orders.ts`), pois o Brasil não adota horário de verão desde 2019. Exibição com `timeZone: 'America/Sao_Paulo'`. Ao expandir para fusos diferentes (AC, AM, MS/MT, Noronha), o fuso passa a ser do endereço/profissional.
+
+### DEC-027 — Pedidos e agendamentos: SQL parametrizado e concorrência explícita
+
+2026-12-01 · aceita
+Contexto: o Prisma não gera `create` para tabelas com coluna geográfica obrigatória (`service_requests.location`, `bookings.location`).
+Decisão: inserção por `INSERT ... SELECT` parametrizado, copiando o ponto do endereço do próprio cliente (posse garantida no `WHERE`). Concorrência: limite de 5 propostas com `pg_advisory_xact_lock` por pedido; aceite com compare-and-set do status do pedido (só um vence); agenda de pacotes com lock por profissional + checagem de sobreposição; transições de status com `UPDATE ... WHERE status = <esperado>` validadas pela máquina de estados compartilhada e registradas em `booking_events`.
+Resultado: testes de integração com 7 propostas simultâneas (exatamente 5 aceitas) e 2 aceites simultâneos (exatamente 1 agendamento).
+
+### DEC-028 — Pagamento simulado até a Sprint 8
+
+2026-12-01 · aceita (temporária)
+Decisão: `POST /bookings/:id/pay` registra um `Payment` com `provider = 'sandbox'` (capturado, idempotente por agendamento) e confirma o agendamento. O app avisa "Ambiente de testes: pagamento simulado". A Sprint 8 substitui pelo `PaymentProvider` real com escrow e razão contábil. Endereço completo só é revelado ao profissional após o pagamento.
+
+### DEC-029 — Serviço recorrente adiado; modelo preparado
+
+2026-12-01 · aceita (aguardando decisão de produto)
+Contexto: a sugestão de recorrência (ROADMAP) não foi decidida.
+Decisão: a Sprint 6A não modela recorrência. Quando aprovada, entra como entidade `RecurringPlan` que gera `Booking`s comuns (cada ocorrência mantém pagamento, status e avaliação próprios) — sem alterar o fluxo atual.

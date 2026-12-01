@@ -1,0 +1,411 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  assertTransition,
+  type BookingActor,
+  bookingActionsFor,
+  type BookingDto,
+  type BookingStatus,
+  calculateCancellationFee,
+  calculatePrice,
+  createPackageBookingSchema,
+  DEFAULT_FEE_POLICY,
+  fitsAvailability,
+  InvalidTransitionError,
+  MIN_LEAD_TIME_MS,
+  PRO_STATUS_ACTIONS,
+} from '@ajeita/shared';
+import { Prisma } from '@ajeita/db';
+import { type z } from 'zod';
+import { AppError } from '../../common/app-error.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { approvedProfessional } from './pro-guard.js';
+
+type Tx = Prisma.TransactionClient;
+type CreatePackageBooking = z.output<typeof createPackageBookingSchema>;
+
+export interface InsertBooking {
+  clientId: string;
+  professionalId: string;
+  categoryId: string;
+  requestId: string | null;
+  proposalId: string | null;
+  packageId: string | null;
+  addressId: string | null;
+  /** true: copy the point from the request; false: from the address. */
+  locationFromRequest: boolean;
+  scheduledStart: Date;
+  serviceCents: number;
+  proPlan: boolean;
+}
+
+const notFound = () =>
+  new AppError('BOOKING_NOT_FOUND', 'Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+/** Statuses in which the professional may see the full address (paid and not finished). */
+const ADDRESS_VISIBLE_TO_PRO: BookingStatus[] = [
+  'CONFIRMED',
+  'EN_ROUTE',
+  'IN_PROGRESS',
+  'AWAITING_CONFIRMATION',
+];
+
+@Injectable()
+export class BookingsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Raw insert: Prisma cannot create rows with a required geography column (DEC-027). */
+  async insertBooking(tx: Tx, b: InsertBooking): Promise<string> {
+    const category = await tx.serviceCategory.findUniqueOrThrow({
+      where: { id: b.categoryId },
+      select: { commissionBps: true },
+    });
+    const price = calculatePrice(
+      b.serviceCents,
+      { ...DEFAULT_FEE_POLICY, commissionBps: category.commissionBps },
+      { proPlan: b.proPlan },
+    );
+    const location = b.locationFromRequest
+      ? Prisma.sql`(SELECT location FROM service_requests WHERE id = ${b.requestId}::uuid)`
+      : Prisma.sql`(SELECT location FROM addresses WHERE id = ${b.addressId}::uuid)`;
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO bookings (id, client_id, professional_id, category_id, mode, request_id, proposal_id, package_id,
+        address_id, location, scheduled_start, price_cents, client_fee_cents, commission_cents, status, updated_at)
+      VALUES (gen_random_uuid(), ${b.clientId}::uuid, ${b.professionalId}::uuid, ${b.categoryId}::uuid, 'SCHEDULED',
+        ${b.requestId}::uuid, ${b.proposalId}::uuid, ${b.packageId}::uuid, ${b.addressId}::uuid, ${location},
+        ${b.scheduledStart}, ${price.serviceCents}, ${price.clientFeeCents}, ${price.commissionCents}, 'PENDING_PAYMENT', now())
+      RETURNING id`;
+    const id = rows[0]?.id;
+    if (!id) throw new Error('booking insert returned no id');
+    await tx.bookingEvent.create({
+      data: {
+        bookingId: id,
+        fromStatus: null,
+        toStatus: 'PENDING_PAYMENT',
+        actorId: b.clientId,
+        actorType: 'CLIENT',
+      },
+    });
+    return id;
+  }
+
+  /** Direct hire of a fixed-price package (PRODUCT §4.3). */
+  async createFromPackage(clientId: string, input: CreatePackageBooking): Promise<BookingDto> {
+    const db = this.prisma.db;
+    const pkg = await db.servicePackage.findFirst({
+      where: {
+        id: input.packageId,
+        active: true,
+        professional: { status: 'APPROVED', user: { status: 'ACTIVE', deletedAt: null } },
+      },
+      select: {
+        id: true,
+        categoryId: true,
+        priceCents: true,
+        durationMin: true,
+        professionalId: true,
+        professional: { select: { userId: true, proPlanUntil: true, availability: true } },
+      },
+    });
+    if (!pkg) throw new AppError('PACKAGE_NOT_FOUND', 'Pacote indisponível.', HttpStatus.NOT_FOUND);
+    if (pkg.professional.userId === clientId) {
+      throw new AppError(
+        'SELF_BOOKING',
+        'Você não pode contratar o seu próprio pacote.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const start = new Date(input.scheduledStart);
+    if (start.getTime() < Date.now() + MIN_LEAD_TIME_MS) {
+      throw new AppError(
+        'BOOKING_TOO_SOON',
+        'Escolha um horário a partir de daqui a 2 horas.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (!fitsAvailability(pkg.professional.availability, start, pkg.durationMin)) {
+      throw new AppError(
+        'BOOKING_OUTSIDE_AVAILABILITY',
+        'Este horário não está na agenda do profissional.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const [coverage] = await db.$queryRaw<Array<{ ok: boolean | null }>>`
+      SELECT ST_DWithin(a.location, p.base_location, p.service_radius_m) AS ok
+      FROM addresses a, professional_profiles p
+      WHERE a.id = ${input.addressId}::uuid AND a.user_id = ${clientId}::uuid AND p.id = ${pkg.professionalId}::uuid`;
+    if (!coverage)
+      throw new AppError('ADDRESS_NOT_FOUND', 'Endereço não encontrado.', HttpStatus.NOT_FOUND);
+    if (!coverage.ok)
+      throw new AppError(
+        'OUT_OF_SERVICE_AREA',
+        'Este profissional não atende o seu endereço.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+
+    const id = await db.$transaction(async (tx) => {
+      // Serialize per professional, then reject overlapping active bookings.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pro:' + pkg.professionalId}))`;
+      const end = new Date(start.getTime() + pkg.durationMin * 60_000);
+      const [clash] = await tx.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*) AS n FROM bookings b
+        LEFT JOIN service_packages sp ON sp.id = b.package_id
+        WHERE b.professional_id = ${pkg.professionalId}::uuid
+          AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS')
+          AND b.scheduled_start < ${end}
+          AND b.scheduled_start + make_interval(mins => COALESCE(sp.duration_min, 120)) > ${start}`;
+      if (Number(clash?.n ?? 0) > 0) {
+        throw new AppError(
+          'BOOKING_SLOT_TAKEN',
+          'Este horário acabou de ser reservado. Escolha outro.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      return this.insertBooking(tx, {
+        clientId,
+        professionalId: pkg.professionalId,
+        categoryId: pkg.categoryId,
+        requestId: null,
+        proposalId: null,
+        packageId: pkg.id,
+        addressId: input.addressId,
+        locationFromRequest: false,
+        scheduledStart: start,
+        serviceCents: pkg.priceCents,
+        proPlan: !!pkg.professional.proPlanUntil && pkg.professional.proPlanUntil > new Date(),
+      });
+    });
+    return this.get(clientId, id);
+  }
+
+  private async load(id: string) {
+    return this.prisma.db.booking.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        mode: true,
+        clientId: true,
+        scheduledStart: true,
+        acceptedAt: true,
+        priceCents: true,
+        clientFeeCents: true,
+        commissionCents: true,
+        cancellationFeeCents: true,
+        cancelledBy: true,
+        createdAt: true,
+        category: { select: { slug: true, name: true, icon: true } },
+        request: { select: { title: true } },
+        package: { select: { title: true } },
+        address: {
+          select: {
+            street: true,
+            number: true,
+            complement: true,
+            district: true,
+            city: true,
+            state: true,
+          },
+        },
+        client: { select: { name: true } },
+        professional: {
+          select: {
+            id: true,
+            userId: true,
+            displayName: true,
+            verifiedAt: true,
+            user: { select: { avatarUrl: true } },
+          },
+        },
+        events: { orderBy: { at: 'asc' }, select: { toStatus: true, at: true } },
+      },
+    });
+  }
+
+  private roleOf(
+    b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
+    userId: string,
+  ): 'CLIENT' | 'PROFESSIONAL' {
+    if (b.clientId === userId) return 'CLIENT';
+    if (b.professional.userId === userId) return 'PROFESSIONAL';
+    throw notFound(); // IDOR: not a participant ⇒ indistinguishable from "does not exist"
+  }
+
+  async get(userId: string, id: string): Promise<BookingDto> {
+    const b = await this.load(id);
+    if (!b) throw notFound();
+    const role = this.roleOf(b, userId);
+    const serviceCents = b.priceCents;
+    const showAddress = role === 'CLIENT' || ADDRESS_VISIBLE_TO_PRO.includes(b.status);
+    return {
+      id: b.id,
+      status: b.status,
+      mode: b.mode === 'URGENT' ? 'URGENT' : 'SCHEDULED',
+      category: b.category,
+      title: b.request?.title ?? b.package?.title ?? b.category.name,
+      scheduledStart: b.scheduledStart?.toISOString() ?? null,
+      price: {
+        serviceCents,
+        clientFeeCents: b.clientFeeCents,
+        totalCents: serviceCents + b.clientFeeCents,
+        commissionCents: b.commissionCents,
+        professionalNetCents: serviceCents - b.commissionCents,
+        platformRevenueCents: b.commissionCents + b.clientFeeCents,
+      },
+      address: showAddress ? b.address : null,
+      district: b.address?.district ?? null,
+      client: { firstName: b.client.name?.split(' ')[0] ?? 'Cliente' },
+      professional: {
+        id: b.professional.id,
+        displayName: b.professional.displayName,
+        avatarUrl: b.professional.user.avatarUrl,
+        verified: b.professional.verifiedAt !== null,
+      },
+      viewerRole: role,
+      allowedActions: bookingActionsFor(b.status, role),
+      cancellationFeeCents: b.cancellationFeeCents,
+      cancelledBy: b.cancelledBy,
+      events: b.events.map((e) => ({ toStatus: e.toStatus, at: e.at.toISOString() })),
+      createdAt: b.createdAt.toISOString(),
+    };
+  }
+
+  async list(userId: string, as: 'client' | 'pro'): Promise<BookingDto[]> {
+    const db = this.prisma.db;
+    let where: Prisma.BookingWhereInput;
+    if (as === 'client') where = { clientId: userId };
+    else {
+      const pro = await approvedProfessional(this.prisma, userId);
+      where = { professionalId: pro.id };
+    }
+    const rows = await db.booking.findMany({
+      where,
+      orderBy: [{ scheduledStart: 'asc' }],
+      take: 100,
+      select: { id: true },
+    });
+    return Promise.all(rows.map((r) => this.get(userId, r.id)));
+  }
+
+  /** Compare-and-set transition validated by the shared state machine, with an audit event. */
+  private async transition(
+    tx: Tx,
+    id: string,
+    from: BookingStatus,
+    to: BookingStatus,
+    actor: BookingActor,
+    actorId: string | null,
+    data: Prisma.BookingUpdateManyMutationInput = {},
+  ): Promise<void> {
+    try {
+      assertTransition(from, to, actor);
+    } catch (e) {
+      if (e instanceof InvalidTransitionError) {
+        throw new AppError(
+          'BOOKING_INVALID_TRANSITION',
+          'Esta ação não é possível no status atual.',
+          HttpStatus.CONFLICT,
+          { from, to },
+        );
+      }
+      throw e;
+    }
+    const res = await tx.booking.updateMany({
+      where: { id, status: from },
+      data: { ...data, status: to },
+    });
+    if (res.count !== 1)
+      throw new AppError(
+        'BOOKING_STATE_CHANGED',
+        'O agendamento mudou. Atualize a tela.',
+        HttpStatus.CONFLICT,
+      );
+    await tx.bookingEvent.create({
+      data: { bookingId: id, fromStatus: from, toStatus: to, actorId, actorType: actor },
+    });
+  }
+
+  /**
+   * Sandbox payment (DEC-028): records a captured fake payment and confirms the booking.
+   * Replaced by the real PaymentProvider + escrow ledger in Sprint 8. Idempotent per booking.
+   */
+  async pay(userId: string, id: string, method: 'PIX' | 'CARD'): Promise<BookingDto> {
+    const b = await this.load(id);
+    if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
+    if (b.status !== 'PENDING_PAYMENT') {
+      if (b.status === 'CONFIRMED') return this.get(userId, id); // repeated tap: idempotent
+      throw new AppError(
+        'BOOKING_INVALID_TRANSITION',
+        'Este agendamento não aguarda pagamento.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.payment.create({
+        data: {
+          bookingId: id,
+          provider: 'sandbox',
+          method,
+          amountCents: b.priceCents + b.clientFeeCents,
+          status: 'CAPTURED',
+          idempotencyKey: `booking:${id}:capture`,
+        },
+      });
+      await this.transition(tx, id, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
+        acceptedAt: new Date(),
+      });
+    });
+    return this.get(userId, id);
+  }
+
+  async proAction(
+    userId: string,
+    id: string,
+    to: (typeof PRO_STATUS_ACTIONS)[number],
+  ): Promise<BookingDto> {
+    const b = await this.load(id);
+    if (!b || this.roleOf(b, userId) !== 'PROFESSIONAL') throw notFound();
+    await this.prisma.db.$transaction((tx) =>
+      this.transition(tx, id, b.status, to, 'PROFESSIONAL', userId),
+    );
+    return this.get(userId, id);
+  }
+
+  async confirm(userId: string, id: string): Promise<BookingDto> {
+    const b = await this.load(id);
+    if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
+    await this.prisma.db.$transaction(async (tx) => {
+      await this.transition(tx, id, b.status, 'COMPLETED', 'CLIENT', userId, {
+        completedAt: new Date(),
+      });
+      await tx.professionalProfile.update({
+        where: { id: b.professional.id },
+        data: { completedJobs: { increment: 1 } },
+      });
+    });
+    return this.get(userId, id);
+  }
+
+  async cancel(userId: string, id: string): Promise<BookingDto> {
+    const b = await this.load(id);
+    if (!b) throw notFound();
+    const role = this.roleOf(b, userId);
+    const unpaid = b.status === 'PENDING_PAYMENT';
+    const fee = unpaid
+      ? 0
+      : calculateCancellationFee({
+          actor: role,
+          mode: b.mode === 'URGENT' ? 'URGENT' : 'SCHEDULED',
+          priceCents: b.priceCents,
+          now: new Date(),
+          scheduledStart: b.scheduledStart ?? undefined,
+          acceptedAt: b.acceptedAt ?? undefined,
+          enRoute: b.status === 'EN_ROUTE',
+        }).feeCents;
+    await this.prisma.db.$transaction((tx) =>
+      this.transition(tx, id, b.status, 'CANCELLED', role, userId, {
+        cancelledBy: role,
+        cancellationFeeCents: fee,
+      }),
+    );
+    return this.get(userId, id);
+  }
+}

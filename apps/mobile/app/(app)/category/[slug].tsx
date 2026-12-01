@@ -149,13 +149,17 @@ export default function CategoryScreen() {
                 fullWidth
                 icon={urgent ? 'Lightning' : 'ArrowRight'}
                 iconPosition={urgent ? 'leading' : 'trailing'}
-                onPress={() => setCtaPressed(true)}
+                onPress={() =>
+                  urgent
+                    ? setCtaPressed(true)
+                    : router.push({ pathname: '/request/new', params: { category: category.slug } })
+                }
               />
               {ctaPressed ? (
                 <Banner
                   tone="info"
                   icon="Info"
-                  message="A contratação pelo app chega na próxima atualização. Você será avisado."
+                  message="O chamado urgente com acompanhamento em tempo real chega na próxima atualização."
                 />
               ) : null}
             </View>

@@ -10,7 +10,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import {
   Avatar,
   Badge,
-  Banner,
   BottomBar,
   Button,
   Card,
@@ -55,7 +54,6 @@ export default function ProProfileScreen() {
   const { origin } = useSearchOrigin();
   const { data: pro, isPending, isError, error, refetch } = usePublicProfessional(id ?? '', origin);
   const [selected, setSelected] = useState(0);
-  const [ctaPressed, setCtaPressed] = useState(false);
 
   if (isPending) {
     return (
@@ -278,15 +276,6 @@ export default function ProProfileScreen() {
           )}
         </View>
       </ScrollView>
-      {ctaPressed ? (
-        <View style={{ paddingHorizontal: t.size.screenGutter, paddingBottom: t.space[2] }}>
-          <Banner
-            tone="info"
-            icon="Info"
-            message="A contratação pelo app chega na próxima atualização."
-          />
-        </View>
-      ) : null}
       <BottomBar row>
         <View style={{ flex: 1 }}>
           <Text variant="caption" tone="secondary" numberOfLines={1}>
@@ -299,7 +288,14 @@ export default function ProProfileScreen() {
         <Button
           label={pkg ? 'Contratar' : 'Pedir orçamento'}
           size="lg"
-          onPress={() => setCtaPressed(true)}
+          onPress={() =>
+            pkg
+              ? router.push({ pathname: '/booking/new', params: { pro: pro.id, pkg: pkg.id } })
+              : router.push({
+                  pathname: '/request/new',
+                  params: { category: pro.categories[0]?.slug ?? '' },
+                })
+          }
         />
       </BottomBar>
     </SafeAreaView>

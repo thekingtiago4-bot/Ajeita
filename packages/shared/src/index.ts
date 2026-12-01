@@ -10,3 +10,4 @@ export * from './catalog.js';
 export * from './professional.js';
 export * from './ranking.js';
 export * from './search.js';
+export * from './orders.js';

@@ -10,6 +10,7 @@ import { ProfessionalsModule } from './modules/professionals/professionals.modul
 import { StorageModule } from './modules/storage/storage.module.js';
 import { SearchModule } from './modules/search/search.module.js';
 import { GeocodingModule } from './modules/geocoding/geocoding.module.js';
+import { OrdersModule } from './modules/orders/orders.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -52,6 +53,7 @@ export class AppModule {
         AddressesModule,
         ProfessionalsModule,
         SearchModule,
+        OrdersModule,
         CatalogModule,
         AdminModule,
       ],

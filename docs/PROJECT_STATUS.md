@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 concluídas._
+_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 
 ## Resumo
 
@@ -57,13 +57,19 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 concluídas._
 - App do cliente 100% com dados reais: Home ("Bem avaliados perto de você"), categoria com rolagem infinita e ordenação, perfil do profissional. `apps/mobile/src/lib/demo.ts` removido (critério de aceite).
 - Desempenho: p95 de 479 → **59 ms** com 10 mil profissionais (DEC-024).
 
-## Testes executados (saída real, 2026-11-30, após a Sprint 5)
+**Sprint 6A — pedidos, propostas e agendamentos:**
+
+- API: `POST/GET /v1/requests`, cancelar pedido; `GET /v1/pro/opportunities` (pedidos abertos na categoria e no raio do profissional, sem endereço exato), enviar/retirar proposta (máx. 5, validade 24 h); `POST /v1/proposals/:id/accept` (atômico) → agendamento com preço, taxa e comissão da categoria; `POST /v1/bookings` (pacote, valida agenda, área e conflito de horário); pagar (simulado, idempotente), `status` (a caminho → iniciado → concluído), `confirm`, `cancel` (taxa pela regra compartilhada); `GET /v1/bookings?as=client|pro`.
+- App do cliente: Pedir orçamentos (o que, quando, onde), página do pedido com propostas (comparar, ver perfil, contratar), contratação direta de pacote com dias e horários reais da agenda, página do agendamento com linha do tempo, valores, pagamento (Pix/Cartão simulados), confirmação e cancelamento com prévia da taxa; aba Pedidos com agendados, orçamentos e histórico.
+- App do profissional: aba Pedidos com oportunidades reais, envio de proposta com valor líquido e escolha de dia/horário, retirar proposta; Agenda com próximos serviços e ações de status.
+- Bug encontrado pelo teste de ponta a ponta com dois usuários e corrigido: abas não recarregavam dados ao voltar (Agenda do profissional ficava vazia). `useRefetchOnFocus` + teste de regressão que falha sem a correção.
+
+## Testes executados (saída real, 2026-12-01, após a Sprint 6A)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
-- **190 testes**: tokens 28 · shared 64 · API 71 (18 unitários + 53 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 27.
-- Benchmark `pnpm --filter @ajeita/api perf:search` (fora do CI): 10 mil profissionais → p50 37 ms, p95 59 ms, p99 76 ms.
+- **217 testes**: tokens 28 · shared 70 · API 79 (18 unitários + 61 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 30 — inclui concorrência (7 propostas → 5; 2 aceites → 1 agendamento), IDOR em pedidos/agendamentos e regressão de foco das abas.
 - `pnpm audit --prod --audit-level high` → 0 alta/crítica.
-- Teste visual com API real + seed de demonstração (Playwright, 360 e 412 dp): login → endereço por GPS → Home com profissionais próximos → categoria com ordenação → perfil → categoria urgente. Zero erros de página. Capturas em `docs/screens/search/`.
+- E2E com **dois usuários simultâneos** (Playwright, 360 dp) contra a API real: cliente novo pede orçamento → profissional do seed vê a oportunidade e propõe → cliente compara, contrata e paga → profissional: a caminho, iniciado, concluído → cliente confirma → histórico. Zero erros de página. Capturas em `docs/screens/orders/`.
 
 ## Arquivos principais
 
@@ -81,6 +87,8 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 concluídas._
 - Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS;
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
+- Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
+- Sem chat nem notificações ainda (Sprint 7): o profissional descobre pedidos abrindo a aba Pedidos.
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
 ## Ambiente local (sessões de nuvem do Claude)
@@ -94,11 +102,10 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 6 (solicitações, propostas e agendamentos)
+## Próxima tarefa prioritária — Sprint 6B (chamado urgente)
 
-1. `ServiceRequest`: cliente descreve o serviço (perguntas da categoria, fotos, janela de datas, endereço) → notifica profissionais aprovados cuja área cobre o endereço (reusar a fase 1 da busca).
-2. `Proposal`: até 5 por pedido, valor + data + mensagem, validade 24 h; tela "Oportunidades/Pedidos" do profissional.
-3. `Booking` com a máquina de estados de `@ajeita/shared/booking-state` (transições validadas no service + `booking_events`), contratação direta de pacote, cancelamento com `calculateCancellationFee`.
-4. Despacho urgente (ondas de raio, aceite único com lock otimista) — testar concorrência.
-5. App: botões "Pedir orçamentos"/"Contratar"/"Chamar agora" deixam de mostrar aviso; abas Pedidos (cliente) e Agenda/Pedidos (profissional) com dados reais.
-6. Decidir sugestão de produto nº 1 (serviço recorrente) antes de modelar `Booking`.
+1. Pedido urgente (guincho, borracheiro, chaveiro, bateria): localização atual + destino (guincho), faixa de preço com `estimateUrgentPrice`, pré-autorização simulada.
+2. Profissionais "online" (toggle no modo profissional + última posição), despacho em ondas de raio crescente (3 → 6 → 10 → 20 km, 30 s cada) com `DispatchOffer`; aceite único com compare-and-set; sem aceite → cancelamento sem cobrança.
+3. Testes de concorrência do aceite (vários profissionais aceitando ao mesmo tempo) e de expiração das ondas.
+4. Depois: Sprint 7 (chat com mascaramento de contato + notificações push), que torna o fluxo de pedidos utilizável no dia a dia.
+5. Decisão pendente do dono do produto: serviço recorrente (DEC-029).
