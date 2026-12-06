@@ -209,3 +209,12 @@ Prevenção e resposta:
 - **Aditivos**: mudança de escopo, valor ou prazo vira um aditivo que o cliente aprova no app (gera nova cobrança ou reembolso parcial).
 - **Cancelamento proporcional**: etapas concluídas são pagas; etapas não iniciadas são reembolsadas; taxa de cancelamento só sobre a etapa em andamento.
 - **Disputas por etapa**, sem travar o restante do serviço.
+
+## 14. Serviço recorrente (MVP — Sprint 6C, DEC-029)
+
+- Depois de um serviço concluído, o cliente pode transformar o atendimento em **plano**: "toda semana", "a cada 15 dias" ou "todo mês", no mesmo dia e horário.
+- O plano gera os agendamentos das **próximas 2 semanas** automaticamente; cada ocorrência é um agendamento normal (pagamento, cancelamento e avaliação próprios).
+- O cliente pode **pular uma data**, **pausar** ou **cancelar** o plano sem multa; ocorrências já geradas seguem a regra de cancelamento normal.
+- Cobrança de cada ocorrência no cartão salvo ou Pix enviado 48 h antes (Sprint 8).
+- Se o profissional não puder atender uma data, o app sugere substitutos avaliados só para aquela data, sem desfazer o plano.
+- Profissional vê os planos ativos na agenda e pode recusar novas ocorrências com aviso mínimo de 7 dias.

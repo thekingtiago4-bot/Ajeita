@@ -19,12 +19,12 @@ Cada sprint ≈ 1–2 semanas de trabalho equivalente. Critério de aceite comum
 
 ## Novos itens (pedido do dono do produto, 2026-12-06)
 
-| #             | Etapa                          | Objetivo                                                                                                                                                   | Depende de | Critérios de aceitação                                                                                    |
-| ------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
-| 6C            | Serviços de vários dias        | Sessões por dia com check-in/out, etapas com valor e prazo, aditivos, cancelamento proporcional (PRODUCT §13)                                              | 6A         | Obra de 5 dias com 3 etapas simulada de ponta a ponta; cancelamento no meio calcula reembolso correto     |
-| 8 (ampliada)  | Pagamentos seguros             | Cartão salvo via tokenização do provedor, Pix dinâmico, chave Pix para repasses, escrow por etapa, split (PRODUCT §11, DEC-032)                            | 6C         | Nenhum dado de cartão em nossos servidores/logs; webhook duplicado sem efeito duplo; ledger fecha em zero |
-| 11 (ampliada) | Contratos e segurança jurídica | Termos (cliente, profissional, loja), privacidade, resumo-contrato por serviço, check-in com foto, botão de segurança, processo de incidente (PRODUCT §12) | 10         | Documentos revisados por advogado; aceite versionado; simulação de incidente cumprida                     |
-| 12–14         | Lojas parceiras (fase 2)       | Conta de loja, catálogo, carrinho, entrega/retirada, lista de material na proposta (PRODUCT §10)                                                           | lançamento | Pedido de produto de ponta a ponta com entrega rastreada                                                  |
+| #             | Etapa                          | Objetivo                                                                                                                                                   | Depende de | Critérios de aceitação                                                                                         |
+| ------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| 6C            | Vários dias + recorrência      | Sessões por dia com check-in/out, etapas, aditivos, cancelamento proporcional (PRODUCT §13); plano recorrente que gera agendamentos (PRODUCT §14, DEC-029) | 6A         | Obra de 5 dias com 3 etapas simulada de ponta a ponta; plano semanal gera 2 ocorrências; pular/pausar testados |
+| 8 (ampliada)  | Pagamentos seguros             | Cartão salvo via tokenização do provedor, Pix dinâmico, chave Pix para repasses, escrow por etapa, split (PRODUCT §11, DEC-032)                            | 6C         | Nenhum dado de cartão em nossos servidores/logs; webhook duplicado sem efeito duplo; ledger fecha em zero      |
+| 11 (ampliada) | Contratos e segurança jurídica | Termos (cliente, profissional, loja), privacidade, resumo-contrato por serviço, check-in com foto, botão de segurança, processo de incidente (PRODUCT §12) | 10         | Documentos revisados por advogado; aceite versionado; simulação de incidente cumprida                          |
+| 12–14         | Lojas parceiras (fase 2)       | Conta de loja, catálogo, carrinho, entrega/retirada, lista de material na proposta (PRODUCT §10)                                                           | lançamento | Pedido de produto de ponta a ponta com entrega rastreada                                                       |
 
 ## Ajustes de ordem
 
@@ -33,7 +33,7 @@ Cada sprint ≈ 1–2 semanas de trabalho equivalente. Critério de aceite comum
 
 ## Sugestões de produto (aguardando decisão do dono do produto)
 
-1. **Serviço recorrente já no MVP** (diarista e piscineiro semanais/quinzenais): é o principal motor de recompra nesse mercado. Proposta: antecipar do pós-lançamento para a Sprint 6.
+1. ~~Serviço recorrente já no MVP~~ — **aprovado** em 2026-12-06 (DEC-029, Sprint 6C).
 2. **Código de login também por WhatsApp**: entrega melhor e custo menor que SMS no Brasil; SMS fica como alternativa.
 3. **Faixa de "preço justo" por categoria**, calculada com o histórico da cidade, exibida antes de pedir orçamento: reduz o medo de abuso e acelera a decisão.
 4. **Garantia Ajeita visível** em todo o fluxo pago (selo + página explicando cobertura de 30 dias).
@@ -41,5 +41,5 @@ Cada sprint ≈ 1–2 semanas de trabalho equivalente. Critério de aceite comum
 
 ## Pós-lançamento (backlog)
 
-iOS · gorjeta · serviços recorrentes automáticos · programa de indicação · B2B/condomínios · seguro do serviço ·
+iOS · gorjeta · programa de indicação · B2B/condomínios · seguro do serviço ·
 emissão de NFS-e integrada · chat por voz · polígonos de área de atendimento · precificação dinâmica.

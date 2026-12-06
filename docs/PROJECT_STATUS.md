@@ -70,6 +70,8 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
+**Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
 ## Testes executados (saída real, 2026-12-01, após a Sprint 6A)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
@@ -115,4 +117,4 @@ Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar 
 2. Profissionais "online" (toggle no modo profissional + última posição), despacho em ondas de raio crescente (3 → 6 → 10 → 20 km, 30 s cada) com `DispatchOffer`; aceite único com compare-and-set; sem aceite → cancelamento sem cobrança.
 3. Testes de concorrência do aceite (vários profissionais aceitando ao mesmo tempo) e de expiração das ondas.
 4. Depois: Sprint 7 (chat com mascaramento de contato + notificações push), que torna o fluxo de pedidos utilizável no dia a dia.
-5. Decisão pendente do dono do produto: serviço recorrente (DEC-029).
+5. Serviço recorrente aprovado (DEC-029) — implementar na Sprint 6C.

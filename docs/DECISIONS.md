@@ -178,11 +178,12 @@ Resultado: testes de integração com 7 propostas simultâneas (exatamente 5 ace
 2026-12-01 · aceita (temporária)
 Decisão: `POST /bookings/:id/pay` registra um `Payment` com `provider = 'sandbox'` (capturado, idempotente por agendamento) e confirma o agendamento. O app avisa "Ambiente de testes: pagamento simulado". A Sprint 8 substitui pelo `PaymentProvider` real com escrow e razão contábil. Endereço completo só é revelado ao profissional após o pagamento.
 
-### DEC-029 — Serviço recorrente adiado; modelo preparado
+### DEC-029 — Serviço recorrente entra no MVP (Sprint 6C)
 
-2026-12-01 · aceita (aguardando decisão de produto)
-Contexto: a sugestão de recorrência (ROADMAP) não foi decidida.
-Decisão: a Sprint 6A não modela recorrência. Quando aprovada, entra como entidade `RecurringPlan` que gera `Booking`s comuns (cada ocorrência mantém pagamento, status e avaliação próprios) — sem alterar o fluxo atual.
+2026-12-01 · proposta · 2026-12-06 · **aceita** (dono do produto: "sim")
+Contexto: diarista e piscineiro semanais/quinzenais são o principal motor de recompra nesse mercado.
+Decisão: entidade `RecurringPlan` (cliente, profissional, categoria, endereço, frequência semanal/quinzenal/mensal, dia da semana, horário, preço por ocorrência, status `ACTIVE | PAUSED | CANCELLED`) que gera `Booking`s comuns com antecedência de 14 dias. Cada ocorrência mantém pagamento, status, cancelamento e avaliação próprios — o fluxo atual não muda. Cobrança de cada ocorrência no cartão salvo (ou Pix enviado 48 h antes) a partir da Sprint 8; até lá, pagamento simulado como hoje.
+Regras: plano criado a partir de um agendamento concluído (cliente já conhece o profissional) ou de pacote recorrente; pular uma data sem cancelar o plano; pausar/cancelar a qualquer momento sem multa (as ocorrências já geradas seguem a regra normal de cancelamento); se o profissional recusar/cancelar uma ocorrência, o cliente recebe sugestão de substituto só para aquela data.
 
 ### DEC-030 — Demonstração pública no GitHub Pages, sem backend
 
@@ -202,4 +203,4 @@ Decisão: `conversations.professional_id` armazena o **id do usuário** do profi
 Contexto: o dono do produto sugeriu criar uma API de pagamentos própria para cadastrar cartões e Pix com segurança.
 Análise: processar cartão diretamente exige certificação **PCI-DSS nível 1** (auditoria anual, infraestrutura isolada, custo de centenas de milhares de reais) e credenciamento junto a adquirentes/bandeiras; um vazamento de cartões gera multas e responsabilidade civil. Para Pix, operar diretamente exige ser participante do arranjo (instituição autorizada pelo Banco Central) ou usar um PSP.
 Decisão proposta: **o Ajeita constrói a própria camada de pagamentos** (carteira do cliente, escrow, split, repasses, ledger, conciliação, webhooks) — essa é a "API de pagamento" nossa — **sobre um provedor certificado** que faz a parte regulada: cofre de cartões (tokenização no app, o número do cartão nunca toca nossos servidores), cobrança, Pix dinâmico, contas de recebimento dos profissionais e split. Interface `PaymentProvider` permite trocar de provedor sem mudar o app.
-Candidatos a cotar (exigem contrato e credenciais — autorização do dono): Pagar.me, Mercado Pago (marketplace), Asaas, Iugu, Stripe (Connect no Brasil), Zoop. Critérios: split/marketplace com subcontas, escrow com liberação manual, Pix + cartão com tokenização, KYC de recebedores, taxas, prazo de repasse, sandbox, webhooks assinados, suporte.
+Cotação feita em `docs/PAYMENT_PROVIDERS.md` (2026-12-06): Asaas como 1ª opção (escrow documentado), Pagar.me como alternativa. Contrato e credenciais exigem o dono. Candidatos avaliados: Pagar.me, Mercado Pago (marketplace), Asaas, Iugu, Stripe (Connect no Brasil), Zoop. Critérios: split/marketplace com subcontas, escrow com liberação manual, Pix + cartão com tokenização, KYC de recebedores, taxas, prazo de repasse, sandbox, webhooks assinados, suporte.
