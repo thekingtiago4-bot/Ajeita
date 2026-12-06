@@ -21,6 +21,7 @@ import {
   relevanceScore,
   type ServicePackageDto,
   type ServiceRequestDto,
+  formatSaoPaulo,
 } from '@ajeita/shared';
 import {
   DEMO_AVAILABILITY,
@@ -31,6 +32,7 @@ import {
   distanceM,
   REVIEW_SNIPPETS,
 } from './data';
+import { createDemoChat } from './demoChat';
 
 /**
  * In-browser fake of the Ajeita API for the public demo (DEC-030). Same routes and DTOs as the real
@@ -105,6 +107,7 @@ interface Booking {
   cancellationFeeCents: number | null;
   cancelledBy: BookingDto['cancelledBy'];
   createdAt: number;
+  convId: string | null;
 }
 interface Opportunity {
   id: string;
@@ -188,6 +191,29 @@ export function createDemoApi() {
   ];
   const home = () => addresses.find((a) => a.isDefault)?.location ?? DEMO_CENTER;
 
+  // ───── Chat & notifications ─────
+  const chat = createDemoChat(now);
+  const PAID: BookingStatus[] = [
+    'CONFIRMED',
+    'EN_ROUTE',
+    'IN_PROGRESS',
+    'AWAITING_CONFIRMATION',
+    'COMPLETED',
+  ];
+  const isPaid = (bookingId: string | null) =>
+    !!bookingId && PAID.includes(bookings.find((b) => b.id === bookingId)?.status ?? 'CANCELLED');
+  const PAID_NOTE = 'Pagamento confirmado. A partir de agora, contatos e endereço estão liberados.';
+  for (const o of opportunities.filter((x) => x.proposalCount < 2))
+    chat.notify(
+      {
+        type: 'REQUEST_NEW_OPPORTUNITY',
+        category: demoCategory(o.categorySlug).name,
+        district: o.district,
+      },
+      { screen: 'opportunity', id: o.id },
+      o.createdAt,
+    );
+
   // ───── Time-driven simulation ─────
   function addEvent(b: Booking, to: BookingStatus, at: number) {
     b.status = to;
@@ -200,7 +226,7 @@ export function createDemoApi() {
       for (const s of r.scheduled.filter(
         (x) => x.at <= t && !r.proposals.some((p) => p.proId === x.proId),
       )) {
-        r.proposals.push({
+        const prop: Proposal = {
           id: uid('prop'),
           proId: s.proId,
           priceCents: s.priceCents,
@@ -210,7 +236,27 @@ export function createDemoApi() {
           message: s.message,
           createdAt: s.at,
           status: 'SENT',
+        };
+        r.proposals.push(prop);
+        const proName = proById(s.proId)?.name ?? 'Profissional';
+        const conv = chat.ensure({
+          id: `conv-${prop.id}`,
+          viewerRole: 'CLIENT',
+          counterpart: proName,
+          title: r.title,
+          categoryIcon: demoCategory(r.categorySlug).icon,
+          requestId: r.id,
+          bookingId: null,
+          unlocked: () => prop.status === 'ACCEPTED' && isPaid(r.bookingId),
+          createdAt: s.at,
         });
+        chat.proposalNote(conv, prop.priceCents, prop.proposedStart, s.at);
+        if (s.message) chat.incoming(conv, s.message, s.at, false);
+        chat.notify(
+          { type: 'PROPOSAL_RECEIVED', proName, priceCents: prop.priceCents, title: r.title },
+          { screen: 'request', id: r.id },
+          s.at,
+        );
       }
     }
     for (const b of bookings) {
@@ -221,7 +267,20 @@ export function createDemoApi() {
         ['IN_PROGRESS', 'AWAITING_CONFIRMATION', 24],
       ];
       for (const [from, to, sec] of steps)
-        if (b.status === from && t >= b.paidAt + sec * S) addEvent(b, to, b.paidAt + sec * S);
+        if (b.status === from && t >= b.paidAt + sec * S) {
+          const at = b.paidAt + sec * S;
+          addEvent(b, to, at);
+          const proName = b.pro?.name ?? 'Profissional';
+          chat.notify(
+            to === 'EN_ROUTE'
+              ? { type: 'BOOKING_EN_ROUTE', proName }
+              : to === 'IN_PROGRESS'
+                ? { type: 'BOOKING_IN_PROGRESS', proName }
+                : { type: 'BOOKING_AWAITING_CONFIRMATION', proName },
+            { screen: 'booking', id: b.id },
+            at,
+          );
+        }
     }
     for (const o of opportunities) {
       const mine = o.mine;
@@ -242,10 +301,30 @@ export function createDemoApi() {
         cancellationFeeCents: null,
         cancelledBy: null,
         createdAt: mine.acceptAt,
+        convId: `conv-${mine.id}`,
       };
       addEvent(b, 'PENDING_PAYMENT', mine.acceptAt);
       addEvent(b, 'CONFIRMED', mine.acceptAt + 2 * S);
       bookings.push(b);
+      const conv = chat.convs.get(`conv-${mine.id}`);
+      if (conv) {
+        conv.bookingId = b.id;
+        chat.system(conv, PAID_NOTE, mine.acceptAt + 2 * S);
+      }
+      chat.notify(
+        { type: 'PROPOSAL_ACCEPTED', clientName: o.clientFirstName, title: o.title },
+        { screen: 'booking', id: b.id },
+        mine.acceptAt,
+      );
+      chat.notify(
+        {
+          type: 'BOOKING_PAID',
+          clientName: o.clientFirstName,
+          when: formatSaoPaulo(b.scheduledStart),
+        },
+        { screen: 'booking', id: b.id },
+        mine.acceptAt + 2 * S,
+      );
     }
   }
 
@@ -687,10 +766,13 @@ export function createDemoApi() {
       cancellationFeeCents: null,
       cancelledBy: null,
       createdAt: now(),
+      convId: `conv-${p.id}`,
     };
     addEvent(b, 'PENDING_PAYMENT', now());
     bookings.unshift(b);
     r.bookingId = b.id;
+    const conv = chat.convs.get(`conv-${p.id}`);
+    if (conv) conv.bookingId = b.id;
     return reply(200, { bookingId: b.id });
   });
 
@@ -714,6 +796,7 @@ export function createDemoApi() {
       cancellationFeeCents: null,
       cancelledBy: null,
       createdAt: now(),
+      convId: null,
     };
     addEvent(bk, 'PENDING_PAYMENT', now());
     bookings.unshift(bk);
@@ -746,7 +829,10 @@ export function createDemoApi() {
     withBooking(m[1], (b) => {
       if (b.status !== 'PENDING_PAYMENT') return reply(200, bookingDto(b) as unknown as Body);
       b.paidAt = now();
-      return move(b, 'CONFIRMED', 'SYSTEM');
+      const res = move(b, 'CONFIRMED', 'SYSTEM');
+      const conv = b.convId ? chat.convs.get(b.convId) : undefined;
+      if (conv) chat.system(conv, PAID_NOTE);
+      return res;
     }),
   );
   on('POST', '/bookings/([^/]+)/status', (m, body) =>
@@ -772,6 +858,54 @@ export function createDemoApi() {
       return move(b, 'CANCELLED', b.role);
     }),
   );
+
+  on('GET', '/bookings/([^/]+)/conversation', (m) =>
+    withBooking(m[1], (b) => {
+      if (!b.convId) {
+        // Package bookings have no proposal: the conversation is created on demand, like the API.
+        const conv = chat.ensure({
+          id: `conv-${b.id}`,
+          viewerRole: b.role,
+          counterpart: b.role === 'CLIENT' ? (b.pro?.name ?? 'Profissional') : b.clientFirstName,
+          title: b.title,
+          categoryIcon: demoCategory(b.categorySlug).icon,
+          requestId: null,
+          bookingId: b.id,
+          unlocked: () => isPaid(b.id),
+        });
+        b.convId = conv.id;
+      }
+      return reply(200, { id: b.convId });
+    }),
+  );
+
+  // Chat & notifications
+  const noConv = () => fail(404, 'CONVERSATION_NOT_FOUND', 'Conversa não encontrada.');
+  on('GET', '/conversations', () => reply(200, chat.list()));
+  on('GET', '/conversations/([^/]+)', (m) => {
+    const c = chat.get(m[1] ?? '');
+    return c ? reply(200, c as unknown as Body) : noConv();
+  });
+  on('GET', '/conversations/([^/]+)/messages', (m) => {
+    const page = chat.messages(m[1] ?? '');
+    return page ? reply(200, page) : noConv();
+  });
+  on('POST', '/conversations/([^/]+)/messages', (m, b) => {
+    const body = str(b.body).trim();
+    if (!body) return fail(400, 'VALIDATION_FAILED', 'Escreva uma mensagem.');
+    const msg = chat.send(m[1] ?? '', body.slice(0, 1000));
+    return msg ? reply(201, msg as unknown as Body) : noConv();
+  });
+  on('POST', '/conversations/([^/]+)/read', (m) =>
+    chat.markRead(m[1] ?? '') ? reply(204, null) : noConv(),
+  );
+  on('GET', '/notifications', () => reply(200, chat.notifications()));
+  on('POST', '/notifications/read', (_m, b) => {
+    chat.markNotificationsRead(Array.isArray(b.ids) ? b.ids.map(str) : undefined);
+    return reply(204, null);
+  });
+  on('POST', '/me/devices', () => reply(204, null));
+  on('DELETE', '/me/devices', () => reply(204, null));
 
   // Professional mode
   on('GET', '/pro/profile', () => reply(200, proProfileDto() as unknown as Body));
@@ -830,6 +964,18 @@ export function createDemoApi() {
       status: 'SENT',
       acceptAt: t + 8 * S,
     };
+    const conv = chat.ensure({
+      id: `conv-${o.mine.id}`,
+      viewerRole: 'PROFESSIONAL',
+      counterpart: o.clientFirstName,
+      title: o.title,
+      categoryIcon: demoCategory(o.categorySlug).icon,
+      requestId: o.id,
+      bookingId: null,
+      unlocked: () => isPaid(conv.bookingId),
+    });
+    chat.proposalNote(conv, o.mine.priceCents, o.mine.proposedStart);
+    if (o.mine.message) chat.send(conv.id, o.mine.message);
     return reply(201, opportunityDto(o) as unknown as Body);
   });
   on('POST', '/pro/proposals/([^/]+)/withdraw', (m) => {

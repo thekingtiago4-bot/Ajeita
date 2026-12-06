@@ -1,6 +1,7 @@
 import { formatAddressLine, URGENT_SHORTCUTS } from '@ajeita/shared';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
+import { NotificationBell } from '@/features/messaging/NotificationBell';
 import { useDefaultAddress } from '@/features/addresses/useAddresses';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useCategories } from '@/features/catalog/useCategories';
@@ -67,14 +68,7 @@ export function HomeScreen() {
             <Icon name="CaretRight" size={14} color={t.colors.textSecondary} />
           </View>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Notificações"
-          hitSlop={8}
-          style={{ padding: t.space[2] }}
-        >
-          <Icon name="Bell" />
-        </Pressable>
+        <NotificationBell />
       </View>
 
       <View style={{ gap: t.space[4] }}>

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { notificationCopy, registerDeviceSchema, sendMessageSchema } from '../src/index.js';
+import {
+  formatChatTime,
+  notificationCopy,
+  registerDeviceSchema,
+  sendMessageSchema,
+} from '../src/index.js';
 
 describe('notificationCopy', () => {
   it('formats money and names in pt-BR', () => {
@@ -51,5 +56,18 @@ describe('messaging schemas', () => {
     expect(
       registerDeviceSchema.safeParse({ token: 'javascript:alert(1)', platform: 'android' }).success,
     ).toBe(false);
+  });
+});
+
+describe('formatChatTime', () => {
+  const now = new Date('2026-12-06T18:00:00Z'); // 15:00 in São Paulo
+  it('shows the São Paulo clock time for today', () => {
+    expect(formatChatTime('2026-12-06T12:05:00Z', now)).toBe('09:05');
+  });
+  it('treats 01:00 UTC as the previous São Paulo day', () => {
+    expect(formatChatTime('2026-12-06T01:00:00Z', now)).toBe('ontem');
+  });
+  it('shows day/month for older messages', () => {
+    expect(formatChatTime('2026-12-01T15:00:00Z', now)).toBe('01/12');
   });
 });

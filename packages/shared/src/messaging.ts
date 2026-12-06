@@ -157,3 +157,19 @@ export function notificationCopy(input: CopyInput): { title: string; body: strin
     }
   }
 }
+
+// ───── Display helpers ─────
+
+const SP_OFFSET_MS = 3 * 60 * 60 * 1000; // São Paulo has no DST since 2019 (DEC-026)
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Compact timestamp for chat lists (São Paulo): "14:05" today, "ontem", else "03/12". */
+export function formatChatTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(new Date(iso).getTime() - SP_OFFSET_MS);
+  const n = new Date(now.getTime() - SP_OFFSET_MS);
+  const day = (x: Date) => Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
+  const diffDays = Math.round((day(n) - day(d)) / 86_400_000);
+  if (diffDays <= 0) return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  if (diffDays === 1) return 'ontem';
+  return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`;
+}

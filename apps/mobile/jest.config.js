@@ -3,6 +3,7 @@ module.exports = {
   preset: 'jest-expo',
   // Router-level flow tests render the whole app; give them headroom when CI runs tasks in parallel.
   testTimeout: 20000,
+  setupFiles: ['<rootDir>/jest.setup.ts'],
   testMatch: ['<rootDir>/src/**/*.test.tsx', '<rootDir>/src/**/*.test.ts'],
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
   transformIgnorePatterns: [

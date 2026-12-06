@@ -153,6 +153,20 @@ export default function OpportunityScreen() {
             </View>
           </Card>
           {details}
+          {o.myProposal.conversationId ? (
+            <Button
+              label="Conversar com o cliente"
+              variant="secondary"
+              icon="ChatCircle"
+              fullWidth
+              onPress={() =>
+                router.push({
+                  pathname: '/conversation/[id]',
+                  params: { id: o.myProposal?.conversationId ?? '' },
+                })
+              }
+            />
+          ) : null}
           {o.myProposal.status === 'ACCEPTED' ? (
             <Button label="Ver na agenda" fullWidth onPress={() => router.replace('/agenda')} />
           ) : o.myProposal.status === 'SENT' ? (

@@ -30,6 +30,12 @@ export function useTabScreenOptions() {
       height: 64,
       paddingTop: 6,
     },
+    tabBarBadgeStyle: {
+      backgroundColor: t.colors.primary,
+      color: t.colors.onPrimary,
+      fontFamily: t.fontFamily.bodySemibold,
+      fontSize: 11,
+    },
     sceneStyle: { backgroundColor: t.colors.bg },
   };
 }

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { NotificationBell } from '@/features/messaging/NotificationBell';
 import { bookingStatusLabel } from '@/features/orders/labels';
 import { OrderCard } from '@/features/orders/OrderCard';
 import { useBookings } from '@/features/orders/useOrders';
@@ -46,7 +47,12 @@ export default function AgendaTab() {
           />
         }
       >
-        <Text variant="title1">Olá, {me?.name?.split(' ')[0] ?? 'profissional'}</Text>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <Text variant="title1">Olá, {me?.name?.split(' ')[0] ?? 'profissional'}</Text>
+          <NotificationBell />
+        </View>
         <Card padded={false} style={{ paddingHorizontal: t.space[4] }}>
           <ListItem
             icon="Clock"

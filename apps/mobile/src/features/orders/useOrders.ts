@@ -8,6 +8,7 @@ import {
 } from '@ajeita/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/features/auth/AuthProvider';
+import { useRealtimeConnected } from '@/features/realtime/RealtimeProvider';
 
 const keys = {
   requests: ['requests'] as const,
@@ -32,12 +33,13 @@ export function useMyRequests() {
 
 export function useRequest(id: string) {
   const api = useApi();
+  const realtime = useRealtimeConnected();
   return useQuery({
     queryKey: keys.request(id),
     queryFn: () => api.get<ServiceRequestDto>(`/requests/${id}`),
     ...live,
-    // Until push notifications (Sprint 7): poll while proposals can still arrive.
-    refetchInterval: (q) => (q.state.data?.status === 'OPEN' ? 5000 : false),
+    // Fallback while the realtime channel is down: poll while proposals can still arrive.
+    refetchInterval: (q) => (!realtime && q.state.data?.status === 'OPEN' ? 5000 : false),
   });
 }
 
@@ -91,13 +93,16 @@ export function useBookings(as: 'client' | 'pro') {
 
 export function useBooking(id: string) {
   const api = useApi();
+  const realtime = useRealtimeConnected();
   return useQuery({
     queryKey: keys.booking(id),
     queryFn: () => api.get<BookingDto>(`/bookings/${id}`),
     ...live,
-    // Until push notifications (Sprint 7): poll while the other side can move the job along.
+    // Fallback while the realtime channel is down: poll while the other side can move the job along.
     refetchInterval: (q) =>
-      q.state.data && ['CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'].includes(q.state.data.status)
+      !realtime &&
+      q.state.data &&
+      ['CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'].includes(q.state.data.status)
         ? 4000
         : false,
   });

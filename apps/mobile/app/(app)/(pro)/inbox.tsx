@@ -1,14 +1,10 @@
-import { EmptyState, Screen, Text } from '@/ui';
+import { InboxScreen } from '@/features/messaging/InboxScreen';
 
 export default function ProInboxTab() {
   return (
-    <Screen>
-      <Text variant="title1">Mensagens</Text>
-      <EmptyState
-        icon="ChatCircle"
-        title="Sem conversas"
-        body="As conversas com clientes começam quando você envia uma proposta."
-      />
-    </Screen>
+    <InboxScreen
+      role="PROFESSIONAL"
+      emptyBody="As conversas com clientes começam quando você envia uma proposta."
+    />
   );
 }

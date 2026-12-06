@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
+_Atualizado em 2026-12-06. Sprints 0 a 5, 6A e 7 concluídas._
 
 ## Resumo
 
@@ -66,13 +66,22 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 
 **Demonstração pública (DEC-030):** `https://thekingtiago4-bot.github.io/Ajeita/` (landing) · `/demo/` (apresentação com roteiro) · `/app/` (app em modo demonstração, API simulada em memória, dados fictícios, código `123456`). Publicada pelo workflow `.github/workflows/pages.yml` a cada push em `main`; build local: `PAGES_BASE=/Ajeita infra/pages/build-site.sh`. Validada com Playwright num servidor que imita o Pages (rotas, 404 → volta ao app, roteiro completo de cliente e profissional, zero erros).
 
-**Sprint 7 (parte 1 — API, 2026-12-06):** conversas por pedido/agendamento com mascaramento de contatos até o pagamento (original criptografado, nunca exposto), não lidas e leitura; notificações no app com cópia única em `@ajeita/shared`, agrupamento de mensagens, push via provedor (fake/Expo) com registro de dispositivos; WebSocket `/rt` autenticado com dicas de atualização (`notification`, `message`, `booking.updated`, `request.updated`, `opportunity.new`); eventos ligados a pedido, proposta, aceite, pagamento, etapas, confirmação e cancelamento. 85 testes na API (6 novos de chat/notificações/tempo real, incl. WebSocket real e IDOR). **Pendente: parte 2 — telas do app.**
+**Sprint 7 (parte 1 — API, 2026-12-06):** conversas por pedido/agendamento com mascaramento de contatos até o pagamento (original criptografado, nunca exposto), não lidas e leitura; notificações no app com cópia única em `@ajeita/shared`, agrupamento de mensagens, push via provedor (fake/Expo) com registro de dispositivos; WebSocket `/rt` autenticado com dicas de atualização (`notification`, `message`, `booking.updated`, `request.updated`, `opportunity.new`); eventos ligados a pedido, proposta, aceite, pagamento, etapas, confirmação e cancelamento. 85 testes na API (6 novos de chat/notificações/tempo real, incl. WebSocket real e IDOR).
+
+**Sprint 7 (parte 2 — app, 2026-12-06):** aba Mensagens (cliente) e Mensagens (profissional) com não lidas no ícone da aba; tela de conversa (balões, avisos do sistema, "contato oculto" quando mascarado, aviso de pagamento in-app, paginação de mensagens antigas, marca como lida ao abrir); entradas pelo cartão da proposta ("Conversar"), pela proposta do profissional e pelo agendamento (ícone de chat); central de notificações com sino e contador na Início/Agenda/Mensagens, abre a tela certa ao tocar. Tempo real: `RealtimeProvider` mantém uma conexão socket.io com `/rt`, transforma as dicas do servidor em atualização das telas (`staleKeysFor`, testado) e desliga o polling de pedido/agendamento enquanto conectado (polling continua como plano B). Demonstração do Pages com chat e notificações simulados (o profissional/cliente fictício responde, mascaramento real). Push no aparelho: aguardando projeto EAS (DEC-033). Telas: `docs/screens/sprint7-*.png`.
 
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
 
-## Testes executados (saída real, 2026-12-01, após a Sprint 6A)
+## Testes executados (saída real, 2026-12-06, após a Sprint 7)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total`.
+- shared: `Tests 78 passed (78)` · API unit: `Tests 18 passed (18)` · API integração (PostGIS): `Tests 67 passed (67)` · mobile: `Tests: 39 passed, 39 total`.
+- `pnpm audit --prod` → `9 vulnerabilities found · Severity: 1 low | 8 moderate` (nenhuma alta/crítica; `ws` corrigido por override, DEC-033).
+- Playwright na demonstração (build web em modo demo, 390×844): pedido → propostas → conversa com contato mascarado → resposta do profissional → caixa de entrada → notificações; zero erros no console.
+
+## Testes executados (anterior, 2026-12-01, após a Sprint 6A)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
 - **217 testes**: tokens 28 · shared 70 · API 79 (18 unitários + 61 de integração com PostgreSQL 16 + PostGIS 3.4) · mobile 30 — inclui concorrência (7 propostas → 5; 2 aceites → 1 agendamento), IDOR em pedidos/agendamentos e regressão de foco das abas.
@@ -96,7 +105,7 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
-- Sem chat nem notificações ainda (Sprint 7): o profissional descobre pedidos abrindo a aba Pedidos. Até lá, as telas de pedido e de agendamento se atualizam sozinhas a cada 4–5 s enquanto algo está em andamento.
+- Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
@@ -116,5 +125,5 @@ Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar 
 1. Pedido urgente (guincho, borracheiro, chaveiro, bateria): localização atual + destino (guincho), faixa de preço com `estimateUrgentPrice`, pré-autorização simulada.
 2. Profissionais "online" (toggle no modo profissional + última posição), despacho em ondas de raio crescente (3 → 6 → 10 → 20 km, 30 s cada) com `DispatchOffer`; aceite único com compare-and-set; sem aceite → cancelamento sem cobrança.
 3. Testes de concorrência do aceite (vários profissionais aceitando ao mesmo tempo) e de expiração das ondas.
-4. Depois: Sprint 7 (chat com mascaramento de contato + notificações push), que torna o fluxo de pedidos utilizável no dia a dia.
+4. Depois: Sprint 6C (serviços de vários dias + serviço recorrente, DEC-029) e Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`).
 5. Serviço recorrente aprovado (DEC-029) — implementar na Sprint 6C.

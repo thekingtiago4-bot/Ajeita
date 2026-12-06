@@ -1,6 +1,7 @@
 import { lightTheme } from '@ajeita/tokens';
 import { Stack } from 'expo-router';
 import { ModeProvider, useMode } from '@/features/mode/ModeProvider';
+import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
 
 function AppStack() {
   const { mode } = useMode();
@@ -23,8 +24,10 @@ function AppStack() {
 
 export default function AppLayout() {
   return (
-    <ModeProvider>
-      <AppStack />
-    </ModeProvider>
+    <RealtimeProvider>
+      <ModeProvider>
+        <AppStack />
+      </ModeProvider>
+    </RealtimeProvider>
   );
 }

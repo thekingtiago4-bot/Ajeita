@@ -6,8 +6,9 @@ import {
 } from '@ajeita/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useOpenBookingConversation } from '@/features/messaging/useMessaging';
 import { bookingStatusLabel, TIMELINE } from '@/features/orders/labels';
 import { useBooking, useBookingCommand } from '@/features/orders/useOrders';
 import { ApiError } from '@/lib/api-client';
@@ -35,6 +36,7 @@ export default function BookingScreen() {
   const { data: b, isPending, isError, refetch, isRefetching } = useBooking(id ?? '');
   useRefetchOnFocus(refetch);
   const cmd = useBookingCommand(id ?? '');
+  const openChat = useOpenBookingConversation(id ?? '');
   const [method, setMethod] = useState<'PIX' | 'CARD'>('PIX');
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -138,6 +140,32 @@ export default function BookingScreen() {
         <ScreenHeader
           onBack={() =>
             router.canGoBack() ? router.back() : router.replace(isClient ? '/orders' : '/agenda')
+          }
+          right={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isClient ? 'Conversar com o profissional' : 'Conversar com o cliente'
+              }
+              hitSlop={8}
+              disabled={openChat.isPending}
+              onPress={() =>
+                openChat.mutate(undefined, {
+                  onSuccess: (c) =>
+                    router.push({ pathname: '/conversation/[id]', params: { id: c.id } }),
+                })
+              }
+              style={({ pressed }) => ({
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? t.colors.surfaceMuted : 'transparent',
+              })}
+            >
+              <Icon name="ChatCircle" color={t.colors.primary} />
+            </Pressable>
           }
         />
         <View style={{ gap: t.space[2] }}>

@@ -34,6 +34,7 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from 'phosphor-react-native/sr
 import { MapPinIcon as MapPin } from 'phosphor-react-native/src/icons/MapPin';
 import { PackageIcon as Package } from 'phosphor-react-native/src/icons/Package';
 import { PaintRollerIcon as PaintRoller } from 'phosphor-react-native/src/icons/PaintRoller';
+import { PaperPlaneRightIcon as PaperPlaneRight } from 'phosphor-react-native/src/icons/PaperPlaneRight';
 import { PencilSimpleIcon as PencilSimple } from 'phosphor-react-native/src/icons/PencilSimple';
 import { PipeIcon as Pipe } from 'phosphor-react-native/src/icons/Pipe';
 import { PlantIcon as Plant } from 'phosphor-react-native/src/icons/Plant';
@@ -92,6 +93,7 @@ export const icons = {
   MapPin,
   Package,
   PaintRoller,
+  PaperPlaneRight,
   PencilSimple,
   Pipe,
   Plant,

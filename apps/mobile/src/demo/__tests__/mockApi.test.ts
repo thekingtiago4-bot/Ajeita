@@ -1,4 +1,13 @@
-import { type BookingDto, type SearchResultDto, type ServiceRequestDto } from '@ajeita/shared';
+import {
+  type BookingDto,
+  type ConversationDto,
+  type MessageDto,
+  type MessagePageDto,
+  type NotificationListDto,
+  type OpportunityDto,
+  type SearchResultDto,
+  type ServiceRequestDto,
+} from '@ajeita/shared';
 import { createDemoApi, DEMO_OTP } from '../mockApi';
 
 describe('demo API (public showcase)', () => {
@@ -114,5 +123,100 @@ describe('demo API (public showcase)', () => {
       allowedActions: ['EN_ROUTE', 'IN_PROGRESS', 'CANCEL'],
     });
     expect(agenda.body[0]?.price.professionalNetCents).toBeLessThan(18000);
+  }, 30_000);
+
+  it('chat: masks contacts until payment, the professional replies, notifications track it', async () => {
+    const api = createDemoApi();
+    await call(api, 'POST', '/auth/otp/verify', {
+      phone: '11987654321',
+      code: DEMO_OTP,
+      name: 'Carla',
+      acceptTerms: true,
+    });
+    const req = await call<ServiceRequestDto>(api, 'POST', '/requests', {
+      categorySlug: 'jardinagem',
+      title: 'Grama',
+      description: 'Cortar a grama do quintal.',
+      addressId: 'addr-1',
+      preferredStart: new Date(clock + 86_400_000).toISOString(),
+      preferredEnd: new Date(clock + 3 * 86_400_000).toISOString(),
+    });
+    clock += 20_000;
+    const r = (await call<ServiceRequestDto>(api, 'GET', `/requests/${req.body.id}`)).body;
+    const proposal = r.proposals[0]!;
+    const convId = proposal.conversationId!;
+
+    const inbox = (await call<ConversationDto[]>(api, 'GET', '/conversations')).body;
+    expect(inbox.find((c) => c.id === convId)).toMatchObject({
+      viewerRole: 'CLIENT',
+      contactsUnlocked: false,
+      unreadCount: 1,
+    });
+    const notes = (await call<NotificationListDto>(api, 'GET', '/notifications')).body;
+    expect(notes.items.some((n) => n.type === 'PROPOSAL_RECEIVED')).toBe(true);
+
+    const sent = await call<MessageDto>(api, 'POST', `/conversations/${convId}/messages`, {
+      body: 'Me liga no 11 98765-4321',
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.body.masked).toBe(true);
+    expect(sent.body.body).not.toContain('98765');
+
+    clock += 4_000; // reply arrives
+    let page = (await call<MessagePageDto>(api, 'GET', `/conversations/${convId}/messages`)).body;
+    expect(page.items.at(-1)).toMatchObject({ mine: false, kind: 'TEXT' });
+    expect(page.items[0]?.kind).toBe('SYSTEM');
+    expect((await call(api, 'POST', `/conversations/${convId}/read`)).status).toBe(204);
+    expect(
+      (await call<ConversationDto>(api, 'GET', `/conversations/${convId}`)).body.unreadCount,
+    ).toBe(0);
+
+    const { bookingId } = (
+      await call<{ bookingId: string }>(api, 'POST', `/proposals/${proposal.id}/accept`)
+    ).body;
+    await call(api, 'POST', `/bookings/${bookingId}/pay`, { method: 'PIX' });
+    expect(
+      (await call<{ id: string }>(api, 'GET', `/bookings/${bookingId}/conversation`)).body.id,
+    ).toBe(convId);
+    const after = await call<MessageDto>(api, 'POST', `/conversations/${convId}/messages`, {
+      body: 'Meu número é 11 98765-4321',
+    });
+    expect(after.body.masked).toBe(false);
+    page = (await call<MessagePageDto>(api, 'GET', `/conversations/${convId}/messages`)).body;
+    expect(page.items.some((m) => m.body.startsWith('Pagamento confirmado'))).toBe(true);
+
+    await call(api, 'POST', '/notifications/read', {});
+    expect((await call<NotificationListDto>(api, 'GET', '/notifications')).body.unreadCount).toBe(
+      0,
+    );
+  }, 30_000);
+
+  it('professional chat: proposal opens a conversation that unlocks when the client pays', async () => {
+    const api = createDemoApi();
+    await call(api, 'POST', '/auth/otp/verify', {
+      phone: '11987654321',
+      code: DEMO_OTP,
+      name: 'Ana',
+      acceptTerms: true,
+    });
+    const opp = (
+      await call<OpportunityDto>(api, 'POST', '/pro/opportunities/opp-3/proposals', {
+        priceCents: 18000,
+        proposedStart: new Date(clock + 86_400_000).toISOString(),
+        message: 'Levo a furadeira.',
+      })
+    ).body;
+    const convId = opp.myProposal!.conversationId!;
+    let conv = (await call<ConversationDto>(api, 'GET', `/conversations/${convId}`)).body;
+    expect(conv).toMatchObject({ viewerRole: 'PROFESSIONAL', contactsUnlocked: false });
+    expect(conv.counterpart.name).toBe('Helena');
+    clock += 15_000;
+    conv = (await call<ConversationDto>(api, 'GET', `/conversations/${convId}`)).body;
+    expect(conv.contactsUnlocked).toBe(true);
+    expect(conv.subject.bookingId).not.toBeNull();
+    const types = (await call<NotificationListDto>(api, 'GET', '/notifications')).body.items.map(
+      (n) => n.type,
+    );
+    expect(types).toEqual(expect.arrayContaining(['PROPOSAL_ACCEPTED', 'BOOKING_PAID']));
   }, 30_000);
 });

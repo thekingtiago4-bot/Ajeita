@@ -194,6 +194,22 @@ export default function RequestScreen() {
                         }
                       />
                     </View>
+                    {p.conversationId ? (
+                      <View style={{ flex: 1 }}>
+                        <Button
+                          label="Conversar"
+                          variant="secondary"
+                          icon="ChatCircle"
+                          fullWidth
+                          onPress={() =>
+                            router.push({
+                              pathname: '/conversation/[id]',
+                              params: { id: p.conversationId ?? '' },
+                            })
+                          }
+                        />
+                      </View>
+                    ) : null}
                     {open && p.status === 'SENT' ? (
                       <View style={{ flex: 1 }}>
                         <Button

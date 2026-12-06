@@ -10,3 +10,5 @@ onlyBuiltDependencies:
 overrides:
   # GHSA-7589-6fvf-x4pw (ReDoS) via prisma > @prisma/config > effect@3.20.0. Remove when Prisma bumps it.
   effect: 3.22.5
+  # GHSA-37g9-w4hg-h9qr (pong DoS) via socket.io-client > engine.io-client > ws. Remove when engine.io bumps it.
+  ws@>=8.0.0 <8.23.0: 8.23.1

@@ -56,6 +56,11 @@ export class ApiClient {
     return this.request<T>('DELETE', path);
   }
 
+  /** Current access token (for the realtime socket handshake); null when signed out. */
+  async accessToken(): Promise<string | null> {
+    return (await this.opts.store.get())?.accessToken ?? null;
+  }
+
   /** Multipart upload (one file in field "file"). Same auth/refresh behavior as JSON requests. */
   async upload<T>(path: string, form: FormData): Promise<T> {
     return this.request<T>('POST', path, form);
