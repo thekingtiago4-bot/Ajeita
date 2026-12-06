@@ -18,3 +18,4 @@ test-results/
 packages/db/src/generated/
 .storage/
 site/
+out/

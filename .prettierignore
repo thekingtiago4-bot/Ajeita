@@ -5,3 +5,5 @@ pnpm-lock.yaml
 **/migrations/**/*.sql
 docs/screens
 **/next-env.d.ts
+**/out
+site

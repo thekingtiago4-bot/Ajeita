@@ -11,6 +11,7 @@ export function createConfig({ tsconfigRootDir, ignores = [] }) {
       ignores: [
         'dist/**',
         'build/**',
+        'out/**',
         '.next/**',
         '.expo/**',
         'coverage/**',
