@@ -13,9 +13,11 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
+import { DemoRibbon } from '@/demo/DemoRibbon';
+import { IS_DEMO } from '@/lib/config';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 void SplashScreen.preventAutoHideAsync();
@@ -70,7 +72,10 @@ export default function RootLayout() {
       <ThemeProvider>
         <AuthProvider>
           <StatusBar style="dark" />
-          <RootNavigator fontsReady={loaded || !!error} />
+          {IS_DEMO ? <DemoRibbon /> : null}
+          <View style={{ flex: 1 }}>
+            <RootNavigator fontsReady={loaded || !!error} />
+          </View>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

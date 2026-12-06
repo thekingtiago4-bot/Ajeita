@@ -1,0 +1,38 @@
+1:"$Sreact.fragment"
+2:"/Ajeita/_next/static/chunks/3di5fe5jdrtf6.js"
+3:I[39756,["$2"],"default"]
+4:I[37457,["$2"],"default"]
+15:"ViewportBoundary"
+16:I[97367,["$2"],"$15"]
+17:"MetadataBoundary"
+18:I[97367,["$2"],"$17"]
+19:"$Sreact.suspense"
+:HL["/Ajeita/_next/static/chunks/3_hkz41u0il8x.css","style"]
+6:X
+9:X
+9:C
+a:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[["$","main",null,{"className":"_3VpR2q_wrap","children":[["$","section",null,{"children":[["$","a",null,{"href":"/Ajeita/","className":"_3VpR2q_back","aria-label":"Voltar ao site","children":["$","span",null,{"aria-label":"Ajeita","role":"img","style":{"fontFamily":"var(--font-display)","fontWeight":700,"fontSize":26,"letterSpacing":"-0.04em","color":"var(--color-primary)","display":"inline-flex","alignItems":"baseline","lineHeight":1},"children":[["$","span",null,{"aria-hidden":true,"children":"aje"}],["$","span",null,{"aria-hidden":true,"style":{"position":"relative","display":"inline-block"},"children":["ı",["$","svg",null,{"viewBox":"0 0 10 10","width":6.76,"height":6.76,"style":{"position":"absolute","left":"50%","top":-2.08,"transform":"translateX(-50%)"},"children":["$","rect",null,{"x":"1.5","y":"1.5","width":"7","height":"7","rx":"1.2","transform":"rotate(45 5 5)","fill":"var(--color-accent)"}]}]]}],["$","span",null,{"aria-hidden":true,"children":"ta"}]]}]}],["$","p",null,{"className":"_3VpR2q_eyebrow","children":"Demonstração interativa"}],["$","h1",null,{"className":"_3VpR2q_title","children":"Do pedido ao serviço pronto, em 2 minutos."}],["$","p",null,{"className":"_3VpR2q_lead","children":"Este é o app Android rodando no navegador, com dados fictícios e pagamentos simulados. Nenhuma cobrança é feita e nada é enviado a terceiros."}],["$","ol",null,{"className":"_3VpR2q_steps","children":[["$","li","Entre com qualquer celular",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":1}],["$","div",null,{"children":[["$","strong",null,{"children":"Entre com qualquer celular"}],["$","p",null,{"children":"Use um número com DDD. O código de acesso da demonstração é 123456."}]]}]]}],["$","li","Veja quem atende perto",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":2}],["$","div",null,{"children":[["$","strong",null,{"children":"Veja quem atende perto"}],["$","p",null,{"children":"A tela Início mostra profissionais perto da Av. Paulista, ordenados pelo ranking do app (perfis fictícios)."}]]}]]}],["$","li","Peça orçamentos",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":3}],["$","div",null,{"children":[["$","strong",null,{"children":"Peça orçamentos"}],["$","p",null,{"children":"Toque em “Jardineiro” → “Pedir orçamentos”, descreva e envie."}]]}]]}],["$","li","Compare as propostas",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":4}],["$","div",null,{"children":[["$","strong",null,{"children":"Compare as propostas"}],["$","p",null,{"children":"Em segundos chegam propostas dos profissionais da região, com preço, nota, nº de serviços e horário. Contrate uma."}]]}]]}],["$","li","Pague e acompanhe",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":5}],["$","div",null,{"children":["$Lb","$Lc"]}]]}],"$Ld","$Le"]}],"$Lf"]}],"$L10"]}],["$L11","$L12"],"$L13"]}],"p":"$@14","v":null,"s":"$6"}}]]
+7:[["children",{"s":"demo","h":96,"d":{"r":["$","$1","c",{"children":[null,["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}]}]]}],"p":"$@8","v":"$9","s":"$6"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/Ajeita/_next/static/chunks/3_hkz41u0il8x.css","precedence":"next"}],["$","script","script-0",{"src":"/Ajeita/_next/static/chunks/3di5fe5jdrtf6.js","async":true}]],["$","html",null,{"lang":"pt-BR","className":"-l3MmW_variable _qLq5a_variable","children":["$","body",null,{"children":["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}],"notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]]}]}]}]]}],"p":"$@5","v":null,"s":"$6"},"c":"$Q7"},"h":{"r":["$","$1","h",{"children":[null,["$","$L16",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta","2",{"name":"theme-color","content":"#0E5A47"}]]}],["$","$L18",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$19",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Demonstração · Ajeita"}],["$","meta","1",{"name":"description","content":"Experimente o app Ajeita: pedir orçamento, comparar propostas, contratar e acompanhar o serviço."}],["$","meta","2",{"name":"application-name","content":"Ajeita"}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1a","v":null,"s":"$6"}},"a":"$@1b","u":"$@1c","b":"Yehy182l7nRYZvMjYd2gT"}
+1d:"/Ajeita/_next/static/chunks/1l3gk2d8ph0ej.js"
+1e:I[3351,["$2","$1d"],"DemoFrame"]
+1f:I[97367,["$2"],"OutletBoundary"]
+:HL["/Ajeita/_next/static/chunks/2s7j5lkwc2676.css","style"]
+b:["$","strong",null,{"children":"Pague e acompanhe"}]
+c:["$","p",null,{"children":"O pagamento é simulado. O profissional sai, inicia e conclui — a linha do tempo atualiza sozinha."}]
+d:["$","li","Confirme a conclusão",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":6}],["$","div",null,{"children":[["$","strong",null,{"children":"Confirme a conclusão"}],["$","p",null,{"children":"O valor só seria liberado ao profissional depois da sua confirmação."}]]}]]}]
+e:["$","li","Veja o lado do profissional",{"children":[["$","span",null,{"className":"_3VpR2q_n","children":7}],["$","div",null,{"children":[["$","strong",null,{"children":"Veja o lado do profissional"}],["$","p",null,{"children":"Perfil → “Modo profissional” → Pedidos: envie uma proposta. O cliente aceita e o serviço entra na Agenda."}]]}]]}]
+f:["$","p",null,{"className":"_3VpR2q_mobileHint","children":["No celular? ",["$","a",null,{"href":"/Ajeita/app/","children":"Abra o app em tela cheia"}],"."]}]
+10:["$","$L1e",null,{"src":"/Ajeita/app/"}]
+11:["$","link","0",{"rel":"stylesheet","href":"/Ajeita/_next/static/chunks/2s7j5lkwc2676.css","precedence":"next"}]
+12:["$","script","script-0",{"src":"/Ajeita/_next/static/chunks/1l3gk2d8ph0ej.js","async":true}]
+13:["$","$L1f",null,{"children":["$","$19",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+6:300
+20:null
+1c:true
+6:C
+1b:0
+8:"$undefined"
+5:"$undefined"
+1a:"$undefined"
+14:"$undefined"

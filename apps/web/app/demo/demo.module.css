@@ -1,0 +1,133 @@
+.wrap {
+  min-height: 100vh;
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-7) var(--space-4);
+  max-width: 1180px;
+  margin: 0 auto;
+  align-items: center;
+}
+@media (min-width: 980px) {
+  .wrap {
+    grid-template-columns: 1fr 440px;
+    gap: var(--space-10);
+    padding: var(--space-8) var(--space-6);
+  }
+}
+.back {
+  display: inline-block;
+  margin-bottom: var(--space-7);
+  text-decoration: none;
+}
+.eyebrow {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+  margin-bottom: var(--space-3);
+}
+.title {
+  font-size: clamp(32px, 4.4vw, 48px);
+}
+.lead {
+  margin-top: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: 17px;
+  max-width: 34em;
+}
+.steps {
+  list-style: none;
+  margin: var(--space-7) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+.steps strong {
+  font-weight: 600;
+}
+.steps p {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  margin-top: 2px;
+}
+.n {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
+}
+.mobileHint {
+  margin-top: var(--space-6);
+  color: var(--color-text-secondary);
+}
+.mobileHint a {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+@media (min-width: 980px) {
+  .mobileHint {
+    display: none;
+  }
+}
+.stage {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+}
+.phone {
+  width: 100%;
+  max-width: 400px;
+  aspect-ratio: 9 / 19;
+  max-height: 86vh;
+  border-radius: 44px;
+  padding: 12px;
+  background: #221f1b;
+  box-shadow: 0 24px 60px rgb(34 31 27 / 0.25);
+}
+.screen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 34px;
+  background: var(--color-bg);
+}
+.controls {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.btn,
+.btnGhost {
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+  font: 600 15px var(--font-body);
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border: 0;
+}
+.btnGhost {
+  background: transparent;
+  color: var(--color-text);
+  border: 1.5px solid var(--color-border-strong);
+}

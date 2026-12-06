@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApi, useAuth } from '@/features/auth/AuthProvider';
+import { DEMO_OTP } from '@/demo/mockApi';
 import { ApiError } from '@/lib/api-client';
+import { IS_DEMO } from '@/lib/config';
 import { useTheme } from '@/theme/ThemeProvider';
-import { OtpInput, ScreenHeader, Text } from '@/ui';
+import { Banner, OtpInput, ScreenHeader, Text } from '@/ui';
 
 const RESEND_SEC = 60;
 
@@ -74,6 +76,9 @@ export default function CodeScreen() {
             <Text variant="bodyStrong">{phone ? formatBrPhone(phone) : ''}</Text>
           </Text>
         </View>
+        {IS_DEMO ? (
+          <Banner tone="info" icon="Info" message={`Demonstração: use o código ${DEMO_OTP}.`} />
+        ) : null}
         <OtpInput value={code} onChange={onChange} error={!!error} />
         {error ? (
           <Text variant="bodySm" tone="danger" accessibilityLiveRegion="polite">

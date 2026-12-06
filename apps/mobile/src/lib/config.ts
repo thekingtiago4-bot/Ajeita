@@ -7,3 +7,6 @@ import { Platform } from 'react-native';
 export const API_URL =
   process.env.EXPO_PUBLIC_API_URL ??
   (Platform.OS === 'android' ? 'http://10.0.2.2:3333' : 'http://localhost:3333');
+
+/** Public demo build (GitHub Pages): fictional data, in-browser API, no backend (DEC-030). */
+export const IS_DEMO = process.env.EXPO_PUBLIC_DEMO === '1';

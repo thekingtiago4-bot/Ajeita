@@ -36,6 +36,8 @@ export function useRequest(id: string) {
     queryKey: keys.request(id),
     queryFn: () => api.get<ServiceRequestDto>(`/requests/${id}`),
     ...live,
+    // Until push notifications (Sprint 7): poll while proposals can still arrive.
+    refetchInterval: (q) => (q.state.data?.status === 'OPEN' ? 5000 : false),
   });
 }
 
@@ -93,6 +95,11 @@ export function useBooking(id: string) {
     queryKey: keys.booking(id),
     queryFn: () => api.get<BookingDto>(`/bookings/${id}`),
     ...live,
+    // Until push notifications (Sprint 7): poll while the other side can move the job along.
+    refetchInterval: (q) =>
+      q.state.data && ['CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'].includes(q.state.data.status)
+        ? 4000
+        : false,
   });
 }
 

@@ -183,3 +183,10 @@ Decisão: `POST /bookings/:id/pay` registra um `Payment` com `provider = 'sandbo
 2026-12-01 · aceita (aguardando decisão de produto)
 Contexto: a sugestão de recorrência (ROADMAP) não foi decidida.
 Decisão: a Sprint 6A não modela recorrência. Quando aprovada, entra como entidade `RecurringPlan` que gera `Booking`s comuns (cada ocorrência mantém pagamento, status e avaliação próprios) — sem alterar o fluxo atual.
+
+### DEC-030 — Demonstração pública no GitHub Pages, sem backend
+
+2026-12-06 · aceita (pedido do dono do produto: "algo palpável para apresentar")
+Decisão: site estático publicado pelo workflow `pages.yml` — landing (`/`), página de apresentação com o app numa moldura de celular e roteiro (`/demo/`) e o app Expo para web em **modo demonstração** (`/app/`, `EXPO_PUBLIC_DEMO=1`). No modo demonstração o `ApiClient` usa uma API simulada em memória (`apps/mobile/src/demo/mockApi.ts`) com as mesmas rotas e contratos da API real e as regras de `@ajeita/shared` (preço, comissão, ranking, cancelamento, máquina de estados). A história avança com o tempo: propostas chegam segundos após o pedido; após o pagamento o profissional sai, inicia e conclui; no modo profissional, o cliente fictício aceita a proposta.
+Garantias: faixa fixa "Demonstração · dados fictícios · nenhuma cobrança real"; nenhum dado sai do navegador; recarregar reinicia a demonstração; builds normais não ativam o modo (a flag só existe no workflow de Pages). Testes do `mockApi` mantêm a demonstração funcionando conforme o app evolui.
+Consequências: o nome "Ajeita" fica público antes da busca no INPI (DEC-001) — risco aceito para a apresentação; renomear continua barato.

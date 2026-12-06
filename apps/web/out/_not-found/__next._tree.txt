@@ -1,0 +1,4 @@
+:HL["/Ajeita/_next/static/chunks/3_hkz41u0il8x.css","style"]
+2:[["children",{"s":"__PAGE__","h":160}]]
+1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
+0:{"b":"Yehy182l7nRYZvMjYd2gT","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

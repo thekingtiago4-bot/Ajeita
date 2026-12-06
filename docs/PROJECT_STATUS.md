@@ -64,6 +64,8 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 - App do profissional: aba Pedidos com oportunidades reais, envio de proposta com valor líquido e escolha de dia/horário, retirar proposta; Agenda com próximos serviços e ações de status.
 - Bug encontrado pelo teste de ponta a ponta com dois usuários e corrigido: abas não recarregavam dados ao voltar (Agenda do profissional ficava vazia). `useRefetchOnFocus` + teste de regressão que falha sem a correção.
 
+**Demonstração pública (DEC-030):** `https://thekingtiago4-bot.github.io/Ajeita/` (landing) · `/demo/` (apresentação com roteiro) · `/app/` (app em modo demonstração, API simulada em memória, dados fictícios, código `123456`). Publicada pelo workflow `.github/workflows/pages.yml` a cada push em `main`; build local: `PAGES_BASE=/Ajeita infra/pages/build-site.sh`. Validada com Playwright num servidor que imita o Pages (rotas, 404 → volta ao app, roteiro completo de cliente e profissional, zero erros).
+
 ## Testes executados (saída real, 2026-12-01, após a Sprint 6A)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
@@ -88,7 +90,8 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
-- Sem chat nem notificações ainda (Sprint 7): o profissional descobre pedidos abrindo a aba Pedidos.
+- Sem chat nem notificações ainda (Sprint 7): o profissional descobre pedidos abrindo a aba Pedidos. Até lá, as telas de pedido e de agendamento se atualizam sozinhas a cada 4–5 s enquanto algo está em andamento.
+- Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
 ## Ambiente local (sessões de nuvem do Claude)

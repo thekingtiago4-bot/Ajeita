@@ -10,7 +10,8 @@ import {
   useState,
 } from 'react';
 import { ApiClient, ApiError } from '@/lib/api-client';
-import { API_URL } from '@/lib/config';
+import { createDemoApi } from '@/demo/mockApi';
+import { API_URL, IS_DEMO } from '@/lib/config';
 import { createTokenStore } from '@/lib/token-store';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
@@ -50,7 +51,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const [api] = useState(
-    () => new ApiClient({ baseUrl: API_URL, store, onSessionExpired: () => resetToSignedOut() }),
+    () =>
+      new ApiClient({
+        baseUrl: IS_DEMO ? 'https://demo.ajeita.local' : API_URL,
+        store,
+        onSessionExpired: () => resetToSignedOut(),
+        // Public demo: in-browser fake API (DEC-030). Inert in regular builds.
+        ...(IS_DEMO ? { fetchImpl: createDemoApi() as unknown as typeof fetch } : {}),
+      }),
   );
 
   const loadMe = useCallback(async () => {

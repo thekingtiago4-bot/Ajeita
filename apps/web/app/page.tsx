@@ -81,6 +81,7 @@ export default function Home() {
             <a href="#como-funciona">Como funciona</a>
             <a href="#servicos">Serviços</a>
             <a href="#profissionais">Para profissionais</a>
+            <a href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/demo/`}>Demonstração</a>
           </nav>
         </div>
       </header>
@@ -101,8 +102,11 @@ export default function Home() {
                 serviço fica pronto.
               </p>
               <div className={s.ctaRow}>
-                <a className={s.ctaPrimary} href="#lista">
-                  Quero ser avisado <ArrowRight size={18} weight="bold" aria-hidden />
+                <a
+                  className={s.ctaPrimary}
+                  href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/demo/`}
+                >
+                  Ver o app funcionando <ArrowRight size={18} weight="bold" aria-hidden />
                 </a>
                 <a className={s.ctaGhost} href="#profissionais">
                   Sou profissional
