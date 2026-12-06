@@ -11,6 +11,9 @@ import { StorageModule } from './modules/storage/storage.module.js';
 import { SearchModule } from './modules/search/search.module.js';
 import { GeocodingModule } from './modules/geocoding/geocoding.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
+import { ConversationsModule } from './modules/conversations/conversations.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -47,6 +50,9 @@ export class AppModule {
         StorageModule,
         AuditModule,
         GeocodingModule,
+        RealtimeModule,
+        NotificationsModule,
+        ConversationsModule,
         AuthModule,
         HealthModule,
         UsersModule,

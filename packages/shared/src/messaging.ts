@@ -1,0 +1,159 @@
+import { z } from 'zod';
+import { formatBRL } from './money.js';
+
+// ───── Chat ─────
+
+export const MAX_MESSAGE_LENGTH = 1000;
+
+export const sendMessageSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, 'Escreva uma mensagem.')
+    .max(MAX_MESSAGE_LENGTH, `Máximo de ${MAX_MESSAGE_LENGTH} caracteres.`),
+});
+export type SendMessageInput = z.input<typeof sendMessageSchema>;
+
+export interface MessageDto {
+  id: string;
+  conversationId: string;
+  /** null for system messages. */
+  senderRole: 'CLIENT' | 'PROFESSIONAL' | null;
+  mine: boolean;
+  kind: 'TEXT' | 'SYSTEM';
+  body: string;
+  /** True when contact details were hidden (PRODUCT §4.6). */
+  masked: boolean;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface ConversationDto {
+  id: string;
+  viewerRole: 'CLIENT' | 'PROFESSIONAL';
+  counterpart: { name: string; avatarUrl: string | null; verified: boolean };
+  subject: {
+    title: string;
+    categoryIcon: string;
+    requestId: string | null;
+    bookingId: string | null;
+  };
+  /** Contacts are masked until a paid booking exists between the two (anti-disintermediation). */
+  contactsUnlocked: boolean;
+  lastMessage: Pick<MessageDto, 'body' | 'createdAt' | 'mine'> | null;
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface MessagePageDto {
+  items: MessageDto[];
+  /** Pass as ?before= to load older messages. */
+  nextCursor: string | null;
+}
+
+// ───── Notifications ─────
+
+export const NOTIFICATION_TYPES = [
+  'REQUEST_NEW_OPPORTUNITY',
+  'PROPOSAL_RECEIVED',
+  'PROPOSAL_ACCEPTED',
+  'BOOKING_PAID',
+  'BOOKING_EN_ROUTE',
+  'BOOKING_IN_PROGRESS',
+  'BOOKING_AWAITING_CONFIRMATION',
+  'BOOKING_COMPLETED',
+  'BOOKING_CANCELLED',
+  'MESSAGE_RECEIVED',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** Deep link target inside the app. */
+export type NotificationLink =
+  | { screen: 'request'; id: string }
+  | { screen: 'booking'; id: string }
+  | { screen: 'opportunity'; id: string }
+  | { screen: 'conversation'; id: string };
+
+export interface NotificationDto {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  link: NotificationLink | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationListDto {
+  items: NotificationDto[];
+  unreadCount: number;
+}
+
+export const markNotificationsReadSchema = z.object({ ids: z.array(z.uuid()).max(100).optional() });
+
+export const registerDeviceSchema = z.object({
+  token: z
+    .string()
+    .regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/, 'Token de push inválido.'),
+  platform: z.enum(['android', 'ios', 'web']),
+});
+
+type CopyInput =
+  | { type: 'REQUEST_NEW_OPPORTUNITY'; category: string; district: string | null }
+  | { type: 'PROPOSAL_RECEIVED'; proName: string; priceCents: number; title: string }
+  | { type: 'PROPOSAL_ACCEPTED'; clientName: string; title: string }
+  | { type: 'BOOKING_PAID'; clientName: string; when: string }
+  | { type: 'BOOKING_EN_ROUTE'; proName: string }
+  | { type: 'BOOKING_IN_PROGRESS'; proName: string }
+  | { type: 'BOOKING_AWAITING_CONFIRMATION'; proName: string }
+  | { type: 'BOOKING_COMPLETED'; netCents: number }
+  | { type: 'BOOKING_CANCELLED'; by: 'cliente' | 'profissional'; title: string }
+  | { type: 'MESSAGE_RECEIVED'; from: string; preview: string };
+
+/** Single source of truth for notification copy (pt-BR), shared by push and the in-app center. */
+export function notificationCopy(input: CopyInput): { title: string; body: string } {
+  switch (input.type) {
+    case 'REQUEST_NEW_OPPORTUNITY':
+      return {
+        title: `Novo pedido: ${input.category}`,
+        body: input.district
+          ? `Um cliente em ${input.district} quer orçamentos.`
+          : 'Um cliente perto de você quer orçamentos.',
+      };
+    case 'PROPOSAL_RECEIVED':
+      return {
+        title: `Nova proposta: ${formatBRL(input.priceCents)}`,
+        body: `${input.proName} respondeu ao pedido “${input.title}”.`,
+      };
+    case 'PROPOSAL_ACCEPTED':
+      return {
+        title: 'Você foi contratado!',
+        body: `${input.clientName} aceitou sua proposta para “${input.title}”. Aguarde o pagamento.`,
+      };
+    case 'BOOKING_PAID':
+      return {
+        title: 'Pagamento confirmado',
+        body: `${input.clientName} pagou o serviço de ${input.when}. O endereço já está liberado.`,
+      };
+    case 'BOOKING_EN_ROUTE':
+      return { title: `${input.proName} está a caminho`, body: 'Acompanhe pelo app.' };
+    case 'BOOKING_IN_PROGRESS':
+      return { title: 'Serviço iniciado', body: `${input.proName} começou o serviço.` };
+    case 'BOOKING_AWAITING_CONFIRMATION':
+      return {
+        title: 'Serviço finalizado',
+        body: `${input.proName} concluiu. Confirme se ficou tudo certo.`,
+      };
+    case 'BOOKING_COMPLETED':
+      return {
+        title: 'Serviço confirmado pelo cliente',
+        body: `${formatBRL(input.netCents)} serão repassados para você.`,
+      };
+    case 'BOOKING_CANCELLED':
+      return { title: 'Agendamento cancelado', body: `O ${input.by} cancelou “${input.title}”.` };
+    case 'MESSAGE_RECEIVED': {
+      const preview = input.preview.length > 80 ? `${input.preview.slice(0, 79)}…` : input.preview;
+      return { title: input.from, body: preview };
+    }
+  }
+}

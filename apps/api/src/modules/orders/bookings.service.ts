@@ -10,6 +10,7 @@ import {
   createPackageBookingSchema,
   DEFAULT_FEE_POLICY,
   fitsAvailability,
+  formatSaoPaulo,
   InvalidTransitionError,
   MIN_LEAD_TIME_MS,
   PRO_STATUS_ACTIONS,
@@ -17,7 +18,10 @@ import {
 import { Prisma } from '@ajeita/db';
 import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { approvedProfessional } from './pro-guard.js';
 
 type Tx = Prisma.TransactionClient;
@@ -50,7 +54,100 @@ const ADDRESS_VISIBLE_TO_PRO: BookingStatus[] = [
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly conversations: ConversationsService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
+
+  /** Side effects after a committed status change: realtime hints + notification for the other side. */
+  private async announce(
+    id: string,
+    status: BookingStatus,
+    actor: 'CLIENT' | 'PROFESSIONAL' | 'SYSTEM',
+  ): Promise<void> {
+    const b = await this.prisma.db.booking.findUnique({
+      where: { id },
+      select: {
+        clientId: true,
+        scheduledStart: true,
+        priceCents: true,
+        commissionCents: true,
+        request: { select: { title: true } },
+        package: { select: { title: true } },
+        category: { select: { name: true } },
+        client: { select: { name: true } },
+        professional: { select: { userId: true, displayName: true } },
+      },
+    });
+    if (!b) return;
+    const proUser = b.professional.userId;
+    this.realtime.emitToUser(b.clientId, 'booking.updated', { bookingId: id });
+    this.realtime.emitToUser(proUser, 'booking.updated', { bookingId: id });
+    const link = { screen: 'booking', id } as const;
+    const pro = b.professional.displayName;
+    const title = b.request?.title ?? b.package?.title ?? b.category.name;
+    switch (status) {
+      case 'CONFIRMED': {
+        await this.notifications.notify(
+          proUser,
+          {
+            type: 'BOOKING_PAID',
+            clientName: b.client.name?.split(' ')[0] ?? 'O cliente',
+            when: b.scheduledStart ? formatSaoPaulo(b.scheduledStart.toISOString()) : 'hoje',
+          },
+          link,
+        );
+        const conv = await this.conversations.ensureForBooking(id);
+        await this.conversations.system(
+          conv,
+          'Pagamento confirmado. A partir de agora, contatos e endereço estão liberados.',
+        );
+        return;
+      }
+      case 'EN_ROUTE':
+        return this.notifications.notify(
+          b.clientId,
+          { type: 'BOOKING_EN_ROUTE', proName: pro },
+          link,
+        );
+      case 'IN_PROGRESS':
+        return this.notifications.notify(
+          b.clientId,
+          { type: 'BOOKING_IN_PROGRESS', proName: pro },
+          link,
+        );
+      case 'AWAITING_CONFIRMATION':
+        return this.notifications.notify(
+          b.clientId,
+          { type: 'BOOKING_AWAITING_CONFIRMATION', proName: pro },
+          link,
+        );
+      case 'COMPLETED':
+        return this.notifications.notify(
+          proUser,
+          { type: 'BOOKING_COMPLETED', netCents: b.priceCents - b.commissionCents },
+          link,
+        );
+      case 'CANCELLED':
+        return this.notifications.notify(
+          actor === 'CLIENT' ? proUser : b.clientId,
+          { type: 'BOOKING_CANCELLED', by: actor === 'CLIENT' ? 'cliente' : 'profissional', title },
+          link,
+        );
+      default:
+        return;
+    }
+  }
+
+  /** Conversation for a booking (participants only); created on demand for package bookings. */
+  async conversationFor(userId: string, id: string): Promise<{ id: string }> {
+    const b = await this.load(id);
+    if (!b) throw notFound();
+    this.roleOf(b, userId);
+    return { id: await this.conversations.ensureForBooking(id) };
+  }
 
   /** Raw insert: Prisma cannot create rows with a required geography column (DEC-027). */
   async insertBooking(tx: Tx, b: InsertBooking): Promise<string> {
@@ -353,6 +450,7 @@ export class BookingsService {
         acceptedAt: new Date(),
       });
     });
+    await this.announce(id, 'CONFIRMED', 'SYSTEM');
     return this.get(userId, id);
   }
 
@@ -366,6 +464,7 @@ export class BookingsService {
     await this.prisma.db.$transaction((tx) =>
       this.transition(tx, id, b.status, to, 'PROFESSIONAL', userId),
     );
+    await this.announce(id, to, 'PROFESSIONAL');
     return this.get(userId, id);
   }
 
@@ -381,6 +480,7 @@ export class BookingsService {
         data: { completedJobs: { increment: 1 } },
       });
     });
+    await this.announce(id, 'COMPLETED', 'CLIENT');
     return this.get(userId, id);
   }
 
@@ -406,6 +506,7 @@ export class BookingsService {
         cancellationFeeCents: fee,
       }),
     );
+    await this.announce(id, 'CANCELLED', role);
     return this.get(userId, id);
   }
 }

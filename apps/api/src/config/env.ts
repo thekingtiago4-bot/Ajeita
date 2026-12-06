@@ -38,6 +38,8 @@ const envSchema = z
     OTP_WINDOW_SEC: z.coerce.number().int().min(60).default(600),
     OTP_RESEND_COOLDOWN_SEC: z.coerce.number().int().min(0).default(60),
     SMS_PROVIDER: z.enum(['fake']).default('fake'),
+    /** fake = in-memory (dev/test); expo = Expo push service (no secret). */
+    PUSH_PROVIDER: z.enum(['fake', 'expo']).default('fake'),
     /** 32 bytes, base64. Encrypts CPF and other sensitive fields (AES-256-GCM). */
     DATA_ENCRYPTION_KEY: z
       .string()

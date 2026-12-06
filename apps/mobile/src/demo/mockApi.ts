@@ -279,6 +279,7 @@ export function createDemoApi() {
       message: p.message,
       expiresAt: iso(p.createdAt + 24 * 3600 * S),
       createdAt: iso(p.createdAt),
+      conversationId: `conv-${p.id}`,
       professional: {
         id: p.proId,
         displayName: pro?.name ?? 'Profissional',
@@ -393,6 +394,7 @@ export function createDemoApi() {
             status: o.mine.status,
             priceCents: o.mine.priceCents,
             proposedStart: o.mine.proposedStart,
+            conversationId: `conv-${o.mine.id}`,
           }
         : null,
       commissionBps: categoryOf(o.categorySlug)?.commissionBps ?? 1500,

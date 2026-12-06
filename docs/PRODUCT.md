@@ -158,3 +158,54 @@ B2B/condomínios, gorjeta (fase 2), múltiplos idiomas.
 Liquidez (% pedidos com proposta/aceite), tempo até 1ª proposta, conversão proposta→pagamento, GMV,
 take rate líquido, recontratação 30/90 dias, NPS cliente/profissional, ganhos médios por profissional/hora,
 taxa de cancelamento e disputa.
+
+---
+
+## 10. Lojas parceiras — "o app da loja de material" (fase 2, planejado)
+
+Pedido do dono do produto (2026-12-06): quem quer fazer o serviço por conta própria compra o material pelo app (tinta, rolo, pincel, peças hidráulicas, plantas, flores).
+
+- **Terceiro tipo de conta: Loja** (papel `STORE`), com CNPJ verificado, endereço, horário, raio de entrega e taxa de entrega.
+- **Catálogo**: categorias de produto (construção, elétrica, hidráulica, pintura, jardinagem, floricultura), produtos com foto, preço, estoque e variações (cor, tamanho, litragem).
+- **Compra**: busca por produto ou loja perto → carrinho de **uma loja por pedido** → entrega (própria da loja ou parceira) ou retirada → pagamento no app → status (recebido, separando, saiu para entrega, entregue).
+- **Integração com serviços** (diferencial): ao contratar um pintor, sugerir "comprar a tinta junto" na loja mais próxima, com entrega no dia do serviço; o profissional pode montar a **lista de material** na proposta e o cliente compra com um toque.
+- **Monetização**: comissão sobre o pedido (8–15%), taxa de entrega, destaque de loja.
+- **Impacto técnico**: novo módulo `stores` (catálogo, estoque, pedidos de produto), app da loja (painel web primeiro), entrega com rastreamento reaproveitando o modo urgente.
+
+## 11. Pagamentos: cartão salvo e Pix (Sprint 8, detalhado em MONETIZATION e DEC-032)
+
+- Cliente cadastra **cartões** e escolhe **Pix** como forma de pagamento; profissionais e lojas cadastram **chave Pix / conta** para receber.
+- **Cartão nunca passa pelos nossos servidores**: o app envia o número direto ao provedor de pagamento certificado PCI-DSS, que devolve um _token_; guardamos só token, bandeira e 4 últimos dígitos. Cobranças usam o token (3-D Secure quando exigido).
+- **Pix**: QR Code dinâmico por cobrança (copia-e-cola), confirmação por webhook assinado; repasse por Pix para a chave do profissional.
+- **Dinheiro retido (escrow)** até a confirmação do serviço, com divisão automática (split) entre profissional, loja e plataforma.
+
+## 12. Contratos e proteção contra incidentes (antes do lançamento; revisão jurídica obrigatória)
+
+Objetivo: deixar claro que o Ajeita **intermedia** a contratação (não é empregador nem executa o serviço), proteger o cliente e reduzir o risco de incidentes graves (furto, dano, agressão).
+
+Documentos (versionados, com aceite registrado em `consents`):
+
+1. **Termos de Uso do cliente** — intermediação, pagamento, cancelamento, garantia, condutas proibidas, foro.
+2. **Termo do Profissional** — autônomo/MEI, sem vínculo empregatício, responsabilidade civil pelo serviço e por danos, código de conduta, uso de dados, penalidades e banimento, obrigação de emitir nota quando aplicável.
+3. **Termo da Loja** (fase 2).
+4. **Política de Privacidade (LGPD)**.
+5. **Contrato de cada serviço**: ao pagar, o app gera um "resumo do serviço" (partes identificadas, escopo, data, valor, endereço) aceito pelas duas partes — prova do combinado em disputas.
+
+Prevenção e resposta:
+
+- Verificação de identidade (documento + selfie com prova de vida) e **antecedentes criminais** para serviços dentro de casa; reverificação periódica.
+- **Check-in/check-out** com localização e foto no início e no fim de cada serviço/dia.
+- **Botão de segurança** durante o serviço (contato de emergência, compartilhar status, acionar suporte).
+- Avaliações cegas, denúncias e banimento; histórico do profissional preservado.
+- **Seguro**: avaliar seguro de responsabilidade civil / garantia para serviços pagos pelo app (custo na taxa de serviço).
+- **Processo de incidente**: bloqueio imediato do profissional, preservação de evidências (chat, check-ins, pagamentos), retenção do repasse, colaboração com a polícia mediante ordem/solicitação legal, reembolso/garantia ao cliente conforme política.
+- Limites de responsabilidade do Ajeita definidos com advogado (Código de Defesa do Consumidor limita cláusulas; a plataforma pode responder solidariamente em alguns casos — por isso verificação + seguro + processo).
+
+## 13. Serviços de vários dias (obras, pintura, reformas) — Sprint 6C
+
+- **Proposta com prazo**: o profissional informa nº de dias, datas e, opcionalmente, **etapas** ("demolição", "reboco", "pintura") com valor e prazo de cada uma.
+- **Agendamento com várias sessões** (`booking_sessions`): cada dia tem check-in/check-out; a linha do tempo mostra o progresso por dia.
+- **Pagamento por etapas (marcos)**: cliente paga a etapa antes de ela começar (ou tudo no início); cada etapa fica retida e é liberada quando o cliente confirma a etapa (ou 48 h sem contestação). Sinal opcional para compra de material.
+- **Aditivos**: mudança de escopo, valor ou prazo vira um aditivo que o cliente aprova no app (gera nova cobrança ou reembolso parcial).
+- **Cancelamento proporcional**: etapas concluídas são pagas; etapas não iniciadas são reembolsadas; taxa de cancelamento só sobre a etapa em andamento.
+- **Disputas por etapa**, sem travar o restante do serviço.

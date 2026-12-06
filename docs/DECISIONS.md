@@ -190,3 +190,16 @@ Decisão: a Sprint 6A não modela recorrência. Quando aprovada, entra como enti
 Decisão: site estático publicado pelo workflow `pages.yml` — landing (`/`), página de apresentação com o app numa moldura de celular e roteiro (`/demo/`) e o app Expo para web em **modo demonstração** (`/app/`, `EXPO_PUBLIC_DEMO=1`). No modo demonstração o `ApiClient` usa uma API simulada em memória (`apps/mobile/src/demo/mockApi.ts`) com as mesmas rotas e contratos da API real e as regras de `@ajeita/shared` (preço, comissão, ranking, cancelamento, máquina de estados). A história avança com o tempo: propostas chegam segundos após o pedido; após o pagamento o profissional sai, inicia e conclui; no modo profissional, o cliente fictício aceita a proposta.
 Garantias: faixa fixa "Demonstração · dados fictícios · nenhuma cobrança real"; nenhum dado sai do navegador; recarregar reinicia a demonstração; builds normais não ativam o modo (a flag só existe no workflow de Pages). Testes do `mockApi` mantêm a demonstração funcionando conforme o app evolui.
 Consequências: o nome "Ajeita" fica público antes da busca no INPI (DEC-001) — risco aceito para a apresentação; renomear continua barato.
+
+### DEC-031 — Conversas guardam o id de usuário do profissional
+
+2026-12-06 · aceita
+Decisão: `conversations.professional_id` armazena o **id do usuário** do profissional (não o do perfil), para checar participação com uma comparação direta. Conversas são criadas na primeira proposta (pedido + profissional) ou no agendamento de pacote. Mensagens são mascaradas até existir agendamento pago entre os dois; o texto original fica criptografado (`raw_body_encrypted`) só para mediação de disputas e nunca é retornado pela API.
+
+### DEC-032 — Pagamentos: não processar cartão "do zero"; provedor certificado com tokenização
+
+2026-12-06 · proposta (aguardando escolha do provedor e contrato)
+Contexto: o dono do produto sugeriu criar uma API de pagamentos própria para cadastrar cartões e Pix com segurança.
+Análise: processar cartão diretamente exige certificação **PCI-DSS nível 1** (auditoria anual, infraestrutura isolada, custo de centenas de milhares de reais) e credenciamento junto a adquirentes/bandeiras; um vazamento de cartões gera multas e responsabilidade civil. Para Pix, operar diretamente exige ser participante do arranjo (instituição autorizada pelo Banco Central) ou usar um PSP.
+Decisão proposta: **o Ajeita constrói a própria camada de pagamentos** (carteira do cliente, escrow, split, repasses, ledger, conciliação, webhooks) — essa é a "API de pagamento" nossa — **sobre um provedor certificado** que faz a parte regulada: cofre de cartões (tokenização no app, o número do cartão nunca toca nossos servidores), cobrança, Pix dinâmico, contas de recebimento dos profissionais e split. Interface `PaymentProvider` permite trocar de provedor sem mudar o app.
+Candidatos a cotar (exigem contrato e credenciais — autorização do dono): Pagar.me, Mercado Pago (marketplace), Asaas, Iugu, Stripe (Connect no Brasil), Zoop. Critérios: split/marketplace com subcontas, escrow com liberação manual, Pix + cartão com tokenização, KYC de recebedores, taxas, prazo de repasse, sandbox, webhooks assinados, suporte.

@@ -17,6 +17,15 @@ Cada sprint ≈ 1–2 semanas de trabalho equivalente. Critério de aceite comum
 | 10  | Segurança, desempenho, E2E                 | Revisão OWASP/MASVS, carga (k6), E2E (Maestro no Android / Playwright na web)                                              | 9          | Sem vulnerabilidade alta aberta; E2E do fluxo principal verde                                                                                                |
 | 11  | Preparação para lançamento                 | Build AAB (EAS), ficha da Play Store, termos/privacidade, monitoramento, runbooks, cidade-piloto                           | 10         | Checklist de lançamento completo; publicação **somente com autorização**                                                                                     |
 
+## Novos itens (pedido do dono do produto, 2026-12-06)
+
+| #             | Etapa                          | Objetivo                                                                                                                                                   | Depende de | Critérios de aceitação                                                                                    |
+| ------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
+| 6C            | Serviços de vários dias        | Sessões por dia com check-in/out, etapas com valor e prazo, aditivos, cancelamento proporcional (PRODUCT §13)                                              | 6A         | Obra de 5 dias com 3 etapas simulada de ponta a ponta; cancelamento no meio calcula reembolso correto     |
+| 8 (ampliada)  | Pagamentos seguros             | Cartão salvo via tokenização do provedor, Pix dinâmico, chave Pix para repasses, escrow por etapa, split (PRODUCT §11, DEC-032)                            | 6C         | Nenhum dado de cartão em nossos servidores/logs; webhook duplicado sem efeito duplo; ledger fecha em zero |
+| 11 (ampliada) | Contratos e segurança jurídica | Termos (cliente, profissional, loja), privacidade, resumo-contrato por serviço, check-in com foto, botão de segurança, processo de incidente (PRODUCT §12) | 10         | Documentos revisados por advogado; aceite versionado; simulação de incidente cumprida                     |
+| 12–14         | Lojas parceiras (fase 2)       | Conta de loja, catálogo, carrinho, entrega/retirada, lista de material na proposta (PRODUCT §10)                                                           | lançamento | Pedido de produto de ponta a ponta com entrega rastreada                                                  |
+
 ## Ajustes de ordem
 
 - O esqueleto visual do app (design system + tela de vitrine de componentes) foi antecipado para a Sprint 1, pois as telas das Sprints 3–4 dependem dele.

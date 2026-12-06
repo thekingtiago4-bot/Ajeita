@@ -80,6 +80,13 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Produção recusa `STORAGE_DRIVER=local` e chaves de dev (`DATA_ENCRYPTION_KEY`, `DOCUMENT_HASH_KEY`).
 - Pendente: remover EXIF/GPS das imagens no servidor (hoje o app pede `exif: false`), antivírus em uploads, política de retenção/exclusão dos documentos KYC.
 
+### Pagamentos (planejado — DEC-032)
+
+- Cartão: tokenização no app pelo SDK do provedor (número, validade e CVV vão direto ao provedor); guardamos só `token`, bandeira, últimos 4 dígitos e validade mês/ano. Nunca logar nem trafegar PAN/CVV pela nossa API (escopo PCI SAQ-A).
+- Pix: cobranças com QR dinâmico e expiração; confirmação **somente** por webhook assinado + consulta ao provedor (nunca pelo app).
+- Chaves Pix e dados bancários de recebedores ficam no provedor (subconta); localmente só referência e últimos dígitos.
+- Ações sensíveis (adicionar cartão, trocar chave Pix de recebimento, saque) exigem reautenticação por OTP.
+
 ## 7. Checklist por PR
 
 - [ ] Entrada validada com zod

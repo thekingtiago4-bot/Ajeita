@@ -67,6 +67,8 @@ export interface ProposalDto {
   message: string | null;
   expiresAt: string;
   createdAt: string;
+  /** Chat with this professional about the request. */
+  conversationId: string | null;
   professional: {
     id: string;
     displayName: string;
@@ -111,7 +113,10 @@ export interface OpportunityDto {
   maxProposals: number;
   clientFirstName: string;
   createdAt: string;
-  myProposal: Pick<ProposalDto, 'id' | 'status' | 'priceCents' | 'proposedStart'> | null;
+  myProposal: Pick<
+    ProposalDto,
+    'id' | 'status' | 'priceCents' | 'proposedStart' | 'conversationId'
+  > | null;
   /** Commission for this category, so the app can show the net amount before proposing. */
   commissionBps: number;
 }

@@ -100,6 +100,11 @@ export class OrdersController {
     return this.bookings.get(u.id, id);
   }
 
+  @Get('bookings/:id/conversation')
+  bookingConversation(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string) {
+    return this.bookings.conversationFor(u.id, id);
+  }
+
   @Post('bookings/:id/pay')
   @HttpCode(200)
   pay(

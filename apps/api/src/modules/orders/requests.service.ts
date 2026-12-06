@@ -1,6 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   createProposalSchema,
+  formatBRL,
+  formatSaoPaulo,
   createServiceRequestSchema,
   MAX_PROPOSALS_PER_REQUEST,
   MIN_LEAD_TIME_MS,
@@ -14,7 +16,10 @@ import {
 import { Prisma } from '@ajeita/db';
 import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { BookingsService } from './bookings.service.js';
 import { approvedProfessional } from './pro-guard.js';
 
@@ -29,7 +34,35 @@ export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly bookings: BookingsService,
+    private readonly notifications: NotificationsService,
+    private readonly conversations: ConversationsService,
+    private readonly realtime: RealtimeGateway,
   ) {}
+
+  /** Tell approved professionals whose area covers the request (closest 30). Best effort. */
+  private async announce(requestId: string): Promise<void> {
+    const rows = await this.prisma.db.$queryRaw<
+      Array<{ user_id: string; name: string; district: string | null }>
+    >`
+      SELECT p.user_id, c.name, a.district
+      FROM service_requests r
+      JOIN service_categories c ON c.id = r.category_id
+      LEFT JOIN addresses a ON a.id = r.address_id
+      JOIN professional_categories pc ON pc.category_id = r.category_id
+      JOIN professional_profiles p ON p.id = pc.professional_id AND p.status = 'APPROVED'
+      WHERE r.id = ${requestId}::uuid AND p.user_id <> r.client_id
+        AND ST_DWithin(r.location, p.base_location, p.service_radius_m)
+      ORDER BY ST_Distance(r.location, p.base_location)
+      LIMIT 30`;
+    for (const r of rows) {
+      this.realtime.emitToUser(r.user_id, 'opportunity.new', { requestId });
+      await this.notifications.notify(
+        r.user_id,
+        { type: 'REQUEST_NEW_OPPORTUNITY', category: r.name, district: r.district },
+        { screen: 'opportunity', id: requestId },
+      );
+    }
+  }
 
   // ───── Client side ─────
 
@@ -79,6 +112,7 @@ export class RequestsService {
           )
         : new AppError('ADDRESS_NOT_FOUND', 'Endereço não encontrado.', HttpStatus.NOT_FOUND);
     }
+    await this.announce(id);
     return this.getForClient(clientId, id);
   }
 
@@ -108,6 +142,7 @@ export class RequestsService {
         category: { select: { slug: true, name: true, icon: true } },
         address: { select: { street: true, number: true, district: true, city: true } },
         bookings: { select: { id: true }, take: 1, orderBy: { createdAt: 'desc' } },
+        conversations: { select: { id: true, professionalId: true } },
         proposals: {
           where: { status: { in: ['SENT', 'ACCEPTED'] } },
           orderBy: { priceCents: 'asc' },
@@ -127,6 +162,7 @@ export class RequestsService {
                 ratingSum: true,
                 ratingCount: true,
                 completedJobs: true,
+                userId: true,
                 user: { select: { avatarUrl: true } },
               },
             },
@@ -145,6 +181,8 @@ export class RequestsService {
       message: p.message,
       expiresAt: p.expiresAt.toISOString(),
       createdAt: p.createdAt.toISOString(),
+      conversationId:
+        r.conversations.find((c) => c.professionalId === p.professional.userId)?.id ?? null,
       professional: {
         id: p.professional.id,
         displayName: p.professional.displayName,
@@ -203,7 +241,7 @@ export class RequestsService {
   /** Accepting a proposal books it atomically: exactly one proposal can win (DEC-027). */
   async acceptProposal(clientId: string, proposalId: string): Promise<{ bookingId: string }> {
     const db = this.prisma.db;
-    return db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const p = await tx.proposal.findUnique({
         where: { id: proposalId },
         select: {
@@ -215,7 +253,7 @@ export class RequestsService {
           professionalId: true,
           requestId: true,
           request: { select: { clientId: true, categoryId: true, addressId: true, title: true } },
-          professional: { select: { status: true, proPlanUntil: true } },
+          professional: { select: { status: true, proPlanUntil: true, userId: true } },
         },
       });
       if (!p || p.request.clientId !== clientId)
@@ -267,8 +305,20 @@ export class RequestsService {
         serviceCents: p.priceCents,
         proPlan: !!p.professional.proPlanUntil && p.professional.proPlanUntil > new Date(),
       });
-      return { bookingId };
+      return { bookingId, proUserId: p.professional.userId, title: p.request.title };
     });
+    const client = await db.user.findUnique({ where: { id: clientId }, select: { name: true } });
+    this.realtime.emitToUser(result.proUserId, 'booking.updated', { bookingId: result.bookingId });
+    await this.notifications.notify(
+      result.proUserId,
+      {
+        type: 'PROPOSAL_ACCEPTED',
+        clientName: client?.name?.split(' ')[0] ?? 'Um cliente',
+        title: result.title,
+      },
+      { screen: 'booking', id: result.bookingId },
+    );
+    return { bookingId: result.bookingId };
   }
 
   // ───── Professional side ─────
@@ -299,13 +349,15 @@ export class RequestsService {
         my_status: ProposalDto['status'] | null;
         my_price: number | null;
         my_start: Date | null;
+        conv_id: string | null;
       }>
     >`
       SELECT r.id, r.title, r.description, r.preferred_start, r.preferred_end, r.budget_hint_cents, r.created_at,
              r.max_proposals, c.slug, c.name, c.icon, c.commission_bps, a.district, a.city, u.name AS client_name,
              ST_Distance(r.location, p.base_location) AS distance_m,
              (SELECT count(*) FROM proposals x WHERE x.request_id = r.id AND x.status IN ('SENT', 'ACCEPTED')) AS proposal_count,
-             mp.id AS my_id, mp.status AS my_status, mp.price_cents AS my_price, mp.proposed_start AS my_start
+             mp.id AS my_id, mp.status AS my_status, mp.price_cents AS my_price, mp.proposed_start AS my_start,
+             (SELECT cv.id FROM conversations cv WHERE cv.request_id = r.id AND cv.professional_id = p.user_id) AS conv_id
       FROM professional_profiles p
       JOIN professional_categories pc ON pc.professional_id = p.id
       JOIN service_requests r ON r.category_id = pc.category_id
@@ -342,6 +394,7 @@ export class RequestsService {
             status: r.my_status ?? 'SENT',
             priceCents: r.my_price ?? 0,
             proposedStart: (r.my_start ?? r.created_at).toISOString(),
+            conversationId: r.conv_id,
           }
         : null,
       commissionBps: r.commission_bps,
@@ -421,6 +474,31 @@ export class RequestsService {
         });
       }
     });
+    // Open the chat for this pair, log the proposal in it and tell the client.
+    const req = await db.serviceRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { clientId: true, title: true },
+    });
+    const proName = await db.professionalProfile.findUniqueOrThrow({
+      where: { userId },
+      select: { displayName: true },
+    });
+    const convId = await this.conversations.ensureForRequest(requestId, req.clientId, userId);
+    await this.conversations.system(
+      convId,
+      `Proposta enviada: ${formatBRL(input.priceCents)} · ${formatSaoPaulo(input.proposedStart)}`,
+    );
+    this.realtime.emitToUser(req.clientId, 'request.updated', { requestId });
+    await this.notifications.notify(
+      req.clientId,
+      {
+        type: 'PROPOSAL_RECEIVED',
+        proName: proName.displayName,
+        priceCents: input.priceCents,
+        title: req.title,
+      },
+      { screen: 'request', id: requestId },
+    );
     return this.opportunity(userId, requestId);
   }
 

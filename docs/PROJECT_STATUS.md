@@ -66,6 +66,10 @@ _Atualizado em 2026-11-30, ao fim da sessão 1. Sprints 0 a 5 e 6A concluídas._
 
 **Demonstração pública (DEC-030):** `https://thekingtiago4-bot.github.io/Ajeita/` (landing) · `/demo/` (apresentação com roteiro) · `/app/` (app em modo demonstração, API simulada em memória, dados fictícios, código `123456`). Publicada pelo workflow `.github/workflows/pages.yml` a cada push em `main`; build local: `PAGES_BASE=/Ajeita infra/pages/build-site.sh`. Validada com Playwright num servidor que imita o Pages (rotas, 404 → volta ao app, roteiro completo de cliente e profissional, zero erros).
 
+**Sprint 7 (parte 1 — API, 2026-12-06):** conversas por pedido/agendamento com mascaramento de contatos até o pagamento (original criptografado, nunca exposto), não lidas e leitura; notificações no app com cópia única em `@ajeita/shared`, agrupamento de mensagens, push via provedor (fake/Expo) com registro de dispositivos; WebSocket `/rt` autenticado com dicas de atualização (`notification`, `message`, `booking.updated`, `request.updated`, `opportunity.new`); eventos ligados a pedido, proposta, aceite, pagamento, etapas, confirmação e cancelamento. 85 testes na API (6 novos de chat/notificações/tempo real, incl. WebSocket real e IDOR). **Pendente: parte 2 — telas do app.**
+
+**Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
+
 ## Testes executados (saída real, 2026-12-01, após a Sprint 6A)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → **25/25 tarefas com sucesso**.
