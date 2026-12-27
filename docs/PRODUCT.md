@@ -72,12 +72,14 @@ Cliente escolhe pacote + horário livre da agenda do profissional → paga → `
 6. Preço final ≤ teto informado (+10% só com aceite explícito do cliente no app).
 7. Sem aceite após última onda → aviso, sem cobrança.
 
-Estado na Sprint 6B (2026-12-27): itens 1–4 e 7 prontos. Local = localização atual ou endereço salvo; destino do
+Estado na Sprint 6B (2026-12-27): itens 1–4 e 7 prontos na parte 1. Local = localização atual ou endereço salvo; destino do
 guincho escolhido entre os endereços salvos (busca livre de endereço e ajuste no mapa ficam para depois) e precisa
 estar a pelo menos 300 m do veículo. Cancelar enquanto procura é grátis; depois do aceite vale a regra do urgente
 (grátis até 2 min, depois a taxa fixa da categoria). Profissional fica online por um botão na Agenda; a posição é
-enviada a cada minuto só enquanto online. Itens 5 (mapa ao vivo, ligação mascarada) e 6 (ajuste de preço final)
-são a próxima etapa.
+enviada a cada minuto só enquanto online. Itens 5 e 6 (parte 2, DEC-035): o cliente acompanha distância, tempo de
+chegada e progresso (atualização a cada 10 s) e abre a posição no app de mapas do celular — o mapa com ruas dentro do
+app espera autorização de um provedor de mapas. O profissional define o valor final durante o serviço; acima do teto
+(até +10 %) com motivo e aprovação do cliente. Ligação mascarada: pendente de provedor pago e autorização (contato pelo chat).
 
 ### 4.5 Cadastro do profissional
 

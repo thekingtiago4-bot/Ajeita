@@ -9,6 +9,7 @@ import {
   type ServiceRequestDto,
   type DispatchOfferDto,
   type PresenceDto,
+  type TrackingDto,
   type UrgentCallDto,
   type UrgentQuoteDto,
 } from '@ajeita/shared';
@@ -332,5 +333,79 @@ describe('demo API (public showcase)', () => {
     expect((await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body).toHaveLength(
       1,
     );
+  });
+
+  it('urgent client story: live approach, price above the cap needs approval, then finishing', async () => {
+    const api = await signedIn();
+    const c = await call<UrgentCallDto>(api, 'POST', '/urgent', {
+      categorySlug: 'borracheiro',
+      pickup: here,
+      pickupLabel: 'Av. Paulista, 1000',
+      method: 'PIX',
+    });
+    clock += 10_000;
+    const id = (await call<UrgentCallDto>(api, 'GET', `/urgent/${c.body.id}`)).body.bookingId ?? '';
+    const track = async () =>
+      (await call<TrackingDto>(api, 'GET', `/bookings/${id}/tracking`)).body;
+    const t0 = await track();
+    expect(t0.sharing).toBe(true);
+    expect(t0.progress).toBe(0);
+    clock += 22_000; // en route for ~18 s of 36
+    const t1 = await track();
+    expect(t1.progress).toBeGreaterThan(0.3);
+    expect(t1.distanceM).toBeLessThan(t0.distanceM ?? 0);
+    clock += 25_000; // arrived → in progress → +5 s price request
+    await call(api, 'GET', `/bookings/${id}`);
+    const b = (await call<BookingDto>(api, 'GET', `/bookings/${id}`)).body;
+    expect(b.status).toBe('IN_PROGRESS');
+    expect((await track()).sharing).toBe(false);
+    expect(b.allowedActions).toContain('ANSWER_PRICE');
+    const proposed = b.urgent?.priceChange?.proposedCents ?? 0;
+    expect(proposed).toBeGreaterThan(b.urgent?.capCents ?? 0);
+    const ans = await call<BookingDto>(api, 'POST', `/bookings/${id}/final-price/answer`, {
+      approve: false,
+    });
+    expect(ans.body.price.serviceCents).toBe(b.urgent?.capCents);
+    clock += 7_000;
+    expect((await call<BookingDto>(api, 'GET', `/bookings/${id}`)).body.status).toBe(
+      'AWAITING_CONFIRMATION',
+    );
+  });
+
+  it('urgent pro story: share position en route, final price above the cap is approved by the client', async () => {
+    const api = await signedIn();
+    await call(api, 'PUT', '/pro/presence', { online: true, location: here });
+    clock += 7_000;
+    const o = (await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body[0]!;
+    const { bookingId } = (
+      await call<{ bookingId: string }>(api, 'POST', `/pro/dispatch/offers/${o.id}/accept`)
+    ).body;
+    expect((await call(api, 'PUT', `/bookings/${bookingId}/location`, here)).status).toBe(204);
+    await call(api, 'POST', `/bookings/${bookingId}/status`, { to: 'EN_ROUTE' });
+    await call(api, 'POST', `/bookings/${bookingId}/status`, { to: 'IN_PROGRESS' });
+    expect((await call(api, 'PUT', `/bookings/${bookingId}/location`, here)).status).toBe(409);
+    const b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(b.allowedActions).toContain('SET_FINAL_PRICE');
+    const cap = b.urgent?.capCents ?? 0;
+    expect(
+      (await call(api, 'POST', `/bookings/${bookingId}/final-price`, { priceCents: cap * 2 }))
+        .status,
+    ).toBe(400);
+    const pending = await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/final-price`, {
+      priceCents: cap + 500,
+      reason: 'Peça extra',
+    });
+    expect(pending.body.urgent?.priceChange?.proposedCents).toBe(cap + 500);
+    expect(
+      (await call(api, 'POST', `/bookings/${bookingId}/status`, { to: 'AWAITING_CONFIRMATION' }))
+        .status,
+    ).toBe(409);
+    clock += 6_000;
+    const approved = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(approved.price.serviceCents).toBe(cap + 500);
+    expect(
+      (await call(api, 'POST', `/bookings/${bookingId}/status`, { to: 'AWAITING_CONFIRMATION' }))
+        .status,
+    ).toBe(200);
   });
 });

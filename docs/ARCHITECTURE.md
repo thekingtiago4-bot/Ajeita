@@ -86,6 +86,11 @@ WHERE status = 'OPEN'` na mesma transação que cria o agendamento (já pago, sa
 Rotas: `POST /v1/urgent/quote`, `POST /v1/urgent`, `GET /v1/urgent/:id`, `POST /v1/urgent/:id/cancel`;
 profissional: `GET|PUT /v1/pro/presence`, `GET /v1/pro/dispatch/offers`, `POST /v1/pro/dispatch/offers/:id/accept|decline`.
 
+Depois do aceite (`UrgentJobService`, DEC-035): `PUT /v1/bookings/:id/location` (profissional, a cada 10 s, só
+`CONFIRMED`/`EN_ROUTE`; grava `bookings.pro_location` e a distância inicial `tracking_start_m`, emite `booking.location`),
+`GET /v1/bookings/:id/tracking` (distância, tempo estimado, progresso; posição > 2 min some), `POST /v1/bookings/:id/final-price`
+e `POST /v1/bookings/:id/final-price/answer`. Sem SDK de mapa no app: "Ver no mapa" abre o app de mapas do aparelho.
+
 ## 5. Geolocalização
 
 - Coordenadas como `geography(Point, 4326)` (PostGIS), com índice GiST.

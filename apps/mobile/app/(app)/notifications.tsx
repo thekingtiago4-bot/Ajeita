@@ -30,6 +30,8 @@ const ICONS: Record<NotificationDto['type'], IconProps['name']> = {
   URGENT_OFFER: 'Lightning',
   URGENT_ASSIGNED: 'Truck',
   URGENT_NO_PROFESSIONAL: 'Warning',
+  PRICE_APPROVAL_REQUESTED: 'Receipt',
+  PRICE_APPROVAL_ANSWERED: 'Check',
 };
 
 export default function NotificationsScreen() {

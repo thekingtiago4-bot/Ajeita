@@ -1,16 +1,16 @@
 # Status do projeto
 
-_Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (parte 1) e 7 concluídas._
+_Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (partes 1 e 2) e 7 concluídas._
 
 ## Resumo
 
-| Sprint                                   | Status                                      |
-| ---------------------------------------- | ------------------------------------------- |
-| 0 a 5 — base, auth, apps, busca          | ✅ concluídas                               |
-| 6A — pedidos, propostas e agendamentos   | ✅ concluída                                |
-| 6B — chamado urgente (despacho em ondas) | ✅ parte 1 · parte 2 (mapa ao vivo) próxima |
-| 7 — chat, notificações e tempo real      | ✅ concluída                                |
-| 6C — vários dias + recorrência           | ⏭️ depois da 6B parte 2                     |
+| Sprint                                   | Status          |
+| ---------------------------------------- | --------------- |
+| 0 a 5 — base, auth, apps, busca          | ✅ concluídas   |
+| 6A — pedidos, propostas e agendamentos   | ✅ concluída    |
+| 6B — chamado urgente (despacho em ondas) | ✅ partes 1 e 2 |
+| 7 — chat, notificações e tempo real      | ✅ concluída    |
+| 6C — vários dias + recorrência           | ⏭️ próxima      |
 
 ## Funcionalidades concluídas
 
@@ -73,9 +73,19 @@ _Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (parte 1) e 7 concluídas._
 
 **Sprint 6B (parte 1 — chamado urgente, 2026-12-27):** guincho, borracheiro, chaveiro e bateria pelo atalho "Precisa agora?" da Início ou pela página da categoria. Cliente escolhe o local (localização atual ou endereço salvo) e, no guincho, o destino; vê a faixa de preço, quantos profissionais estão online e o tempo estimado; escolhe Pix/Cartão e chama. Tela de busca com barra de progresso, raio atual (3 → 6 → 10 → 20 km), quantos foram avisados, tempo restante e cancelamento grátis; quando alguém aceita, abre o agendamento já pago (sandbox) com local e destino; sem aceite em 2 min → "Ninguém disponível agora. Nada foi cobrado." Profissional: botão "Chamados urgentes" na Agenda (pede localização, envia posição a cada minuto só enquanto online), cartão do chamado com distância, trajeto, valor líquido, contagem de 30 s, Aceitar/Recusar. API: módulo `dispatch` (DEC-034) com ondas por timer + avanço na leitura, aceite único por compare-and-set, um chamado ativo por cliente, taxa de cancelamento tardio da categoria, destino a ≥ 300 m. Demonstração do Pages com a história completa (o profissional fictício aceita em ~9 s; no modo profissional chega um chamado ~6 s depois de ficar online). Telas: `docs/screens/urgent/*.png`.
 
+**Sprint 6B (parte 2 — acompanhamento e preço final, 2026-12-27, DEC-035):** com o profissional a caminho, o cliente vê "Caio está a 2,6 km · chega em cerca de 13 min", barra de progresso, "atualizado agora" e o botão "Ver no mapa" (abre o app de mapas do celular; sem mapa embutido até haver chave de provedor autorizada). O profissional vê "Marina acompanha sua chegada" e "Abrir rota no mapa"; o app envia a posição a cada 10 s só nessa fase e para ao iniciar o serviço (a posição é apagada). Durante o serviço o profissional informa o valor final: até o máximo combinado aplica na hora (estorno da diferença); até +10 % pede motivo e a aprovação do cliente, que vê um cartão "Aprovação necessária" com Aprovar/Recusar (recusa → vale o máximo); acima disso é bloqueado. Finalizar fica travado enquanto o cliente não responde. Demonstração do Pages com as duas histórias (cliente: aproximação de ~36 s e pedido de aprovação; profissional: o cliente fictício aprova em 5 s). Telas: `docs/screens/urgent/07…12`.
+
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
+## Testes executados (saída real, 2026-12-27, após a Sprint 6B parte 2)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total` (lint: 0 erros; 2 avisos antigos de `console` no script de carga `apps/api/perf/search.perf.ts`).
+- tokens: `Tests 28 passed (28)` · shared: `Tests 95 passed (95)` · API unit: `Tests 18 passed (18)` · API integração (PostGIS): `Tests 84 passed (84)` (6 novos: posição só a caminho e apagada ao iniciar, IDOR, posição velha escondida, preço abaixo do teto com estorno, acima do teto com motivo + aprovação + 2 respostas simultâneas → 1 vale + cobrança complementar, recusa → teto, fora do serviço) · mobile: `Tests: 54 passed, 54 total` (cartões de acompanhamento, aprovação, valor final e envio de posição; histórias da demonstração).
+- `pnpm audit --prod --audit-level high` → `16 vulnerabilities found · Severity: 1 low | 13 moderate | 2 high (2 ignored)`, código de saída 0 (sem mudança).
+- `pnpm format:check` → `All matched files use Prettier code style!`
+- Playwright na demonstração (390×844, GPS simulado): cliente (chamar → acompanhar ao vivo → aprovar novo valor) e profissional (aceitar → compartilhar posição → valor acima do teto → aguardando → aprovado); zero erros no console.
 
 ## Testes executados (saída real, 2026-12-27, após a Sprint 6B parte 1)
 
@@ -116,7 +126,7 @@ _Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (parte 1) e 7 concluídas._
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
-- Chamado urgente: falta acompanhar o profissional no mapa ao vivo (PRODUCT §4.4.5), ligação mascarada e ajuste do preço final (+10 % com aprovação, §4.4.6). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
+- Chamado urgente: sem mapa com ruas dentro do app (precisa de chave de provedor de mapas — autorização) e sem ligação mascarada (provedor pago — autorização); o acompanhamento mostra distância/tempo e abre o app de mapas do celular (DEC-035). Envio de posição só com o app aberto (em segundo plano exige permissão extra do Android — avaliar antes do lançamento). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
@@ -132,9 +142,8 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 6B parte 2 (acompanhamento ao vivo)
+## Próxima tarefa prioritária — Sprint 6C (vários dias + recorrência)
 
-1. Posição do profissional a caminho a cada 5–10 s (WebSocket), mapa na tela do agendamento urgente com distância e tempo de chegada atualizados; parar de compartilhar ao iniciar o serviço.
-2. Ajuste do preço final pelo profissional até o teto; acima do teto (+10 %) só com aprovação do cliente no app.
-3. Ligação mascarada: avaliar provedor (custo → pedir autorização antes de contratar).
-4. Depois: Sprint 6C (vários dias + recorrência, DEC-029) e Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`).
+1. Serviços de vários dias com etapas e pagamento por etapa (PRODUCT §13) e serviço recorrente (DEC-029, PRODUCT §14).
+2. Depois: Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`, jobs BullMQ para ondas, confirmação em 48 h e expirações).
+3. Pendências que dependem de autorização do dono: provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), contato com Asaas/Pagar.me, busca INPI do nome.

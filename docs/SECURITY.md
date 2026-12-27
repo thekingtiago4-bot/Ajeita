@@ -86,6 +86,8 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - O profissional vê só distância aproximada (`publicDistanceKm`) e o valor líquido antes de aceitar; local exato e destino só depois do aceite (pagamento já autorizado).
 - Aceite único por compare-and-set (`OPEN → BOOKED`), testado com 4 aceites simultâneos; oferta de outro profissional → 404 (IDOR testado).
 - Um chamado ativo por cliente (lock consultivo por cliente) e limite de 10 chamados/min por usuário.
+- Acompanhamento ao vivo (DEC-035): posição do profissional só é enviada a caminho (`CONFIRMED`/`EN_ROUTE`), só o cliente daquele agendamento a vê (outros → 404, testado), some após 2 min sem atualização e é **apagada** do agendamento ao iniciar o serviço. Limite de 30 envios/min. Abrir o mapa usa o app do aparelho: nenhuma coordenada vai para provedor de mapas pelo nosso servidor.
+- Preço final: só o profissional define, uma vez, durante o serviço; acima do teto exige motivo e aprovação do cliente; resposta por compare-and-set (duas respostas simultâneas → uma vale, testado). Teto + 10 % no máximo — limite também na regra pura (`classifyFinalPrice`) e CHECK no banco.
 
 ### Dependências com alerta (revisado em 2026-12-27)
 

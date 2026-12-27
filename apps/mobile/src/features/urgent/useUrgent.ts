@@ -1,5 +1,9 @@
 import {
+  type BookingDto,
   type CreateUrgentInput,
+  type FinalPriceInput,
+  TRACKING_INTERVAL_MS,
+  type TrackingDto,
   type DispatchOfferDto,
   type PresenceDto,
   type PresenceInput,
@@ -8,8 +12,10 @@ import {
   type UrgentQuoteInput,
 } from '@ajeita/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useApi } from '@/features/auth/AuthProvider';
 import { useRealtimeConnected } from '@/features/realtime/RealtimeProvider';
+import { currentPosition } from './useCurrentPlace';
 
 export const urgentKeys = {
   quote: (i: UrgentQuoteInput) => ['urgent-quote', i] as const,
@@ -109,5 +115,65 @@ export function useRespondOffer() {
       void qc.invalidateQueries({ queryKey: urgentKeys.offers });
       void qc.invalidateQueries({ queryKey: ['bookings'] });
     },
+  });
+}
+
+// ───── After the accept: live position and final price (DEC-035) ─────
+
+export function useTracking(bookingId: string, enabled: boolean) {
+  const api = useApi();
+  const realtime = useRealtimeConnected();
+  return useQuery({
+    queryKey: ['tracking', bookingId] as const,
+    queryFn: () => api.get<TrackingDto>(`/bookings/${bookingId}/tracking`),
+    enabled,
+    staleTime: 0,
+    // Positions arrive as realtime hints; poll only when the live channel is down.
+    refetchInterval: enabled && !realtime ? TRACKING_INTERVAL_MS : false,
+  });
+}
+
+/** Sends the professional's position every 10 s while `active` (heading to the job). */
+export function useShareLocation(bookingId: string, active: boolean) {
+  const api = useApi();
+  const [state, setState] = useState<'idle' | 'sharing' | 'denied'>('idle');
+  useEffect(() => {
+    if (!active) return;
+    let stopped = false;
+    const send = async () => {
+      const point = await currentPosition().catch(() => null);
+      if (stopped) return;
+      if (!point) return setState('denied');
+      await api.put(`/bookings/${bookingId}/location`, point).catch(() => undefined);
+      if (!stopped) setState('sharing');
+    };
+    void send();
+    const timer = setInterval(() => void send(), TRACKING_INTERVAL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [api, bookingId, active]);
+  return active ? state : 'idle';
+}
+
+export function useFinalPrice(bookingId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: FinalPriceInput) =>
+      api.post<BookingDto>(`/bookings/${bookingId}/final-price`, input),
+    onSuccess: (b) => qc.setQueryData(['booking', bookingId], b),
+  });
+}
+
+export function useAnswerPrice(bookingId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (approve: boolean) =>
+      api.post<BookingDto>(`/bookings/${bookingId}/final-price/answer`, { approve }),
+    onSuccess: (b) => qc.setQueryData(['booking', bookingId], b),
+    onError: () => void qc.invalidateQueries({ queryKey: ['booking', bookingId] }),
   });
 }

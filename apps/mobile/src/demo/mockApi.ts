@@ -28,6 +28,8 @@ import {
   etaMinutes,
   haversineM,
   MIN_TRIP_M,
+  classifyFinalPrice,
+  TRACKING_STATUSES,
   quoteUrgent,
   requiresDestination,
   type UrgentCallDto,
@@ -117,7 +119,20 @@ interface Booking {
   cancelledBy: BookingDto['cancelledBy'];
   createdAt: number;
   convId: string | null;
-  urgent?: { pickupLabel: string; destinationLabel: string | null; acceptedAt: number };
+  urgent?: {
+    pickupLabel: string;
+    destinationLabel: string | null;
+    acceptedAt: number;
+    pickup: { lat: number; lng: number };
+    /** Where the professional starts heading from (client story). */
+    start: { lat: number; lng: number };
+    capCents: number;
+    finalPriceSet: boolean;
+    priceChange: { proposedCents: number; reason: string; at: number } | null;
+    answeredAt: number | null;
+    /** Pro story: last position the demo user's phone sent. */
+    lastSentAt: number | null;
+  };
 }
 interface UrgentCall {
   id: string;
@@ -130,6 +145,7 @@ interface UrgentCall {
   bookingId: string | null;
   pro: DemoPro | null;
   acceptAt: number;
+  pickup: { lat: number; lng: number };
 }
 interface Opportunity {
   id: string;
@@ -284,12 +300,67 @@ export function createDemoApi() {
       }
     }
     for (const b of bookings) {
+      if (
+        b.role === 'PROFESSIONAL' &&
+        b.urgent?.priceChange &&
+        t >= b.urgent.priceChange.at + 5 * S
+      ) {
+        // Pro story: the fictional client approves the new price after 5 s.
+        const pc = b.urgent.priceChange;
+        b.serviceCents = pc.proposedCents;
+        b.urgent.priceChange = null;
+        b.urgent.finalPriceSet = true;
+        chat.notify(
+          { type: 'PRICE_APPROVAL_ANSWERED', approved: true, priceCents: pc.proposedCents },
+          { screen: 'booking', id: b.id },
+          pc.at + 5 * S,
+        );
+      }
       if (b.role !== 'CLIENT' || !b.paidAt) continue;
-      const steps: Array<[BookingStatus, BookingStatus, number]> = [
-        ['CONFIRMED', 'EN_ROUTE', 8],
-        ['EN_ROUTE', 'IN_PROGRESS', 16],
-        ['IN_PROGRESS', 'AWAITING_CONFIRMATION', 24],
-      ];
+      const u = b.urgent;
+      if (u && b.status === 'IN_PROGRESS' && !u.finalPriceSet && !u.priceChange) {
+        const inProgressAt = Date.parse(
+          b.events.find((e) => e.toStatus === 'IN_PROGRESS')?.at ?? '',
+        );
+        if (t >= inProgressAt + 5 * S) {
+          // Client story: the pro asks to go a little above the agreed maximum.
+          const proposedCents = Math.round((u.capCents * 1.06) / 100) * 100;
+          u.priceChange = {
+            proposedCents,
+            reason: 'A câmara de ar também precisou ser trocada.',
+            at: t,
+          };
+          chat.notify(
+            {
+              type: 'PRICE_APPROVAL_REQUESTED',
+              proName: b.pro?.name ?? 'Profissional',
+              priceCents: proposedCents,
+              capCents: u.capCents,
+            },
+            { screen: 'booking', id: b.id },
+            t,
+          );
+        }
+      }
+      // Urgent: shorter wait to leave, ~36 s of approach, and finishing waits for the final price.
+      const steps: Array<[BookingStatus, BookingStatus, number]> = u
+        ? [
+            ['CONFIRMED', 'EN_ROUTE', 4],
+            ['EN_ROUTE', 'IN_PROGRESS', 40],
+          ]
+        : [
+            ['CONFIRMED', 'EN_ROUTE', 8],
+            ['EN_ROUTE', 'IN_PROGRESS', 16],
+            ['IN_PROGRESS', 'AWAITING_CONFIRMATION', 24],
+          ];
+      if (u?.answeredAt && b.status === 'IN_PROGRESS' && t >= u.answeredAt + 6 * S) {
+        addEvent(b, 'AWAITING_CONFIRMATION', u.answeredAt + 6 * S);
+        chat.notify(
+          { type: 'BOOKING_AWAITING_CONFIRMATION', proName: b.pro?.name ?? 'Profissional' },
+          { screen: 'booking', id: b.id },
+          u.answeredAt + 6 * S,
+        );
+      }
       for (const [from, to, sec] of steps)
         if (b.status === from && t >= b.paidAt + sec * S) {
           const at = b.paidAt + sec * S;
@@ -416,6 +487,15 @@ export function createDemoApi() {
       proposals: visible.map(proposalDto).sort((x, y) => x.priceCents - y.priceCents),
     };
   }
+  /** Same rule as the API (BookingsService.actionsFor, DEC-035). */
+  function actionsFor(b: Booking): BookingDto['allowedActions'] {
+    const base = bookingActionsFor(b.status, b.role);
+    const u = b.urgent;
+    if (!u) return base;
+    if (b.role === 'CLIENT') return u.priceChange ? [...base, 'ANSWER_PRICE'] : base;
+    if (u.priceChange) return base.filter((a) => a !== 'AWAITING_CONFIRMATION');
+    return b.status === 'IN_PROGRESS' && !u.finalPriceSet ? [...base, 'SET_FINAL_PRICE'] : base;
+  }
   function bookingDto(b: Booking): BookingDto {
     const price = priceFor(b.categorySlug, b.serviceCents);
     const a = addresses.find((x) => x.isDefault);
@@ -462,8 +542,16 @@ export function createDemoApi() {
         ? {
             pickupLabel: b.urgent.pickupLabel,
             destinationLabel: b.urgent.destinationLabel,
-            pickup: DEMO_CENTER,
+            pickup: b.urgent.pickup,
             destination: null,
+            capCents: b.urgent.capCents,
+            finalPriceSet: b.urgent.finalPriceSet,
+            priceChange: b.urgent.priceChange
+              ? {
+                  proposedCents: b.urgent.priceChange.proposedCents,
+                  reason: b.urgent.priceChange.reason,
+                }
+              : null,
           }
         : null,
       client: {
@@ -476,7 +564,7 @@ export function createDemoApi() {
         verified: true,
       },
       viewerRole: b.role,
-      allowedActions: bookingActionsFor(b.status, b.role),
+      allowedActions: actionsFor(b),
       cancellationFeeCents: b.cancellationFeeCents,
       cancelledBy: b.cancelledBy,
       events: b.events,
@@ -849,6 +937,8 @@ export function createDemoApi() {
     return b ? fn(b) : fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
   };
   const move = (b: Booking, to: BookingStatus, actor: 'CLIENT' | 'PROFESSIONAL' | 'SYSTEM') => {
+    if (to === 'AWAITING_CONFIRMATION' && b.urgent?.priceChange)
+      return fail(409, 'PRICE_APPROVAL_PENDING', 'Aguarde o cliente responder sobre o novo valor.');
     if (!canTransition(b.status, to, actor))
       return fail(409, 'BOOKING_INVALID_TRANSITION', 'Esta ação não é possível no status atual.');
     addEvent(b, to, now());
@@ -856,6 +946,97 @@ export function createDemoApi() {
   };
   on('GET', '/bookings/([^/]+)', (m) =>
     withBooking(m[1], (b) => reply(200, bookingDto(b) as unknown as Body)),
+  );
+  on('GET', '/bookings/([^/]+)/tracking', (m) =>
+    withBooking(m[1], (b) => {
+      const u = b.urgent;
+      const off = {
+        sharing: false,
+        position: null,
+        updatedAt: null,
+        distanceM: null,
+        etaMin: null,
+        progress: null,
+        target: u?.pickup ?? null,
+      };
+      if (!u || !TRACKING_STATUSES.some((s) => s === b.status)) return reply(200, off);
+      const t = now();
+      if (b.role === 'PROFESSIONAL') return reply(200, off); // the demo user is the one sharing
+      const enRouteAt = Date.parse(b.events.find((e) => e.toStatus === 'EN_ROUTE')?.at ?? '');
+      const frac = b.status === 'EN_ROUTE' ? Math.min(1, (t - enRouteAt) / (36 * S)) : 0;
+      const position = {
+        lat: u.start.lat + (u.pickup.lat - u.start.lat) * frac,
+        lng: u.start.lng + (u.pickup.lng - u.start.lng) * frac,
+      };
+      const distanceM = Math.round(haversineM(position, u.pickup));
+      return reply(200, {
+        sharing: true,
+        position,
+        updatedAt: iso(t - 2 * S),
+        distanceM,
+        etaMin: distanceM < 100 ? 0 : etaMinutes(distanceM),
+        progress: frac,
+        target: u.pickup,
+      });
+    }),
+  );
+  on('PUT', '/bookings/([^/]+)/location', (m, body) =>
+    withBooking(m[1], (b) => {
+      if (!b.urgent || b.role !== 'PROFESSIONAL')
+        return fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
+      if (!TRACKING_STATUSES.some((s) => s === b.status))
+        return fail(409, 'TRACKING_OFF', 'A localização só é compartilhada a caminho do cliente.');
+      if (!point(body)) return fail(400, 'VALIDATION_FAILED', 'Posição inválida.');
+      b.urgent.lastSentAt = now();
+      return reply(204, null);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/final-price', (m, body) =>
+    withBooking(m[1], (b) => {
+      const u = b.urgent;
+      if (!u || b.role !== 'PROFESSIONAL')
+        return fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
+      if (b.status !== 'IN_PROGRESS')
+        return fail(409, 'FINAL_PRICE_NOT_NOW', 'Defina o valor final durante o serviço.');
+      if (u.finalPriceSet || u.priceChange)
+        return fail(409, 'FINAL_PRICE_ALREADY_SET', 'O valor final já foi definido.');
+      const cents = Number(body.priceCents);
+      const kind = classifyFinalPrice(u.capCents, cents);
+      if (kind === 'TOO_HIGH')
+        return fail(
+          400,
+          'FINAL_PRICE_TOO_HIGH',
+          'O valor passa do máximo permitido para este chamado.',
+        );
+      if (kind === 'OK') {
+        b.serviceCents = cents;
+        u.finalPriceSet = true;
+      } else {
+        const reason = str(body.reason).trim();
+        if (reason.length < 3)
+          return fail(
+            400,
+            'FINAL_PRICE_REASON_REQUIRED',
+            'Explique ao cliente por que o valor passou do máximo.',
+          );
+        u.priceChange = { proposedCents: cents, reason, at: now() };
+      }
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/final-price/answer', (m, body) =>
+    withBooking(m[1], (b) => {
+      const u = b.urgent;
+      if (!u || b.role !== 'CLIENT')
+        return fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
+      if (!u.priceChange)
+        return fail(409, 'NO_PRICE_CHANGE', 'Não há novo valor aguardando sua resposta.');
+      b.serviceCents = body.approve === true ? u.priceChange.proposedCents : u.capCents;
+      u.priceChange = null;
+      u.finalPriceSet = true;
+      u.answeredAt = now();
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
   );
   on('POST', '/bookings/([^/]+)/pay', (m) =>
     withBooking(m[1], (b) => {
@@ -1086,6 +1267,11 @@ export function createDemoApi() {
     serviceCents: number,
     at: number,
     labels: { pickupLabel: string; destinationLabel: string | null },
+    place: {
+      pickup: { lat: number; lng: number };
+      start: { lat: number; lng: number };
+      capCents: number;
+    },
     clientFirstName = 'Rafael',
   ): Booking {
     const b: Booking = {
@@ -1104,7 +1290,15 @@ export function createDemoApi() {
       cancelledBy: null,
       createdAt: at,
       convId: null,
-      urgent: { ...labels, acceptedAt: at },
+      urgent: {
+        ...labels,
+        ...place,
+        acceptedAt: at,
+        finalPriceSet: false,
+        priceChange: null,
+        answeredAt: null,
+        lastSentAt: null,
+      },
     };
     addEvent(b, 'PENDING_PAYMENT', at);
     addEvent(b, 'CONFIRMED', at);
@@ -1133,10 +1327,17 @@ export function createDemoApi() {
       if (c.status !== 'SEARCHING') continue;
       if (c.pro && t >= c.acceptAt) {
         c.status = 'ASSIGNED';
-        const b = urgentBooking('CLIENT', c.pro, c.slug, c.quote.estimateCents, c.acceptAt, {
-          pickupLabel: c.pickupLabel,
-          destinationLabel: c.destinationLabel,
-        });
+        // The demo pro starts ~3,5 km away so the approach is visible for ~36 s.
+        const start = { lat: c.pickup.lat + 3.5 / 111.32, lng: c.pickup.lng };
+        const b = urgentBooking(
+          'CLIENT',
+          c.pro,
+          c.slug,
+          c.quote.estimateCents,
+          c.acceptAt,
+          { pickupLabel: c.pickupLabel, destinationLabel: c.destinationLabel },
+          { pickup: c.pickup, start, capCents: c.quote.maxCents },
+        );
         c.bookingId = b.id;
         chat.notify(
           { type: 'URGENT_ASSIGNED', proName: c.pro.name, etaMin: 12 },
@@ -1231,6 +1432,7 @@ export function createDemoApi() {
       bookingId: null,
       pro: nearestPro(slug, pickup),
       acceptAt: t + 9 * S,
+      pickup,
     };
     calls.push(c);
     return reply(201, callDto(c) as unknown as Body);
@@ -1284,6 +1486,11 @@ export function createDemoApi() {
       {
         pickupLabel: 'Estacionamento — Rua Augusta, 1500',
         destinationLabel: null,
+      },
+      {
+        pickup: { lat: DEMO_CENTER.lat - 0.008, lng: DEMO_CENTER.lng + 0.006 },
+        start: DEMO_CENTER,
+        capCents: Math.round((offer.estimateCents * 1.15) / 100) * 100,
       },
       'Marina',
     );
