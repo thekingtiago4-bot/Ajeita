@@ -159,3 +159,52 @@ export interface PresenceDto {
   /** Approved urgent categories; empty means the toggle is not offered. */
   urgentCategories: string[];
 }
+
+// ───── Live tracking and final price (PRODUCT §4.4.5–6, DEC-035) ─────
+
+/** The professional's position is shared only while heading to the job. */
+export const TRACKING_STATUSES = ['CONFIRMED', 'EN_ROUTE'] as const;
+/** Positions older than this are not shown to the client. */
+export const TRACKING_FRESH_MS = 2 * 60_000;
+/** How often the professional's app sends its position while en route. */
+export const TRACKING_INTERVAL_MS = 10_000;
+/** Above the cap, the client may approve up to +10 %. */
+export const FINAL_PRICE_TOLERANCE_BPS = 1000;
+
+export function maxWithApproval(capCents: Cents): Cents {
+  return capCents + Math.floor((capCents * FINAL_PRICE_TOLERANCE_BPS) / 10_000);
+}
+
+/** OK: applied directly · NEEDS_APPROVAL: client must accept · TOO_HIGH: refused. */
+export function classifyFinalPrice(
+  capCents: Cents,
+  finalCents: Cents,
+): 'OK' | 'NEEDS_APPROVAL' | 'TOO_HIGH' {
+  if (finalCents <= capCents) return 'OK';
+  return finalCents <= maxWithApproval(capCents) ? 'NEEDS_APPROVAL' : 'TOO_HIGH';
+}
+
+/** 0 → just left, 1 → arrived; null when the starting distance is unknown. */
+export function trackingProgress(startM: number | null, currentM: number): number | null {
+  if (startM === null || startM <= 0) return null;
+  return Math.min(1, Math.max(0, 1 - currentM / startM));
+}
+
+export const finalPriceSchema = z.object({
+  priceCents: z.number().int().min(1000).max(10_000_000),
+  reason: z.string().trim().max(200).optional(),
+});
+export type FinalPriceInput = z.input<typeof finalPriceSchema>;
+
+export const answerPriceSchema = z.object({ approve: z.boolean() });
+
+export interface TrackingDto {
+  sharing: boolean;
+  position: { lat: number; lng: number } | null;
+  updatedAt: string | null;
+  distanceM: number | null;
+  etaMin: number | null;
+  progress: number | null;
+  /** Where the professional is heading (pickup point), for the "open in map" link. */
+  target: { lat: number; lng: number } | null;
+}

@@ -9,6 +9,10 @@ import {
   presenceSchema,
   quoteUrgent,
   MIN_TRIP_M,
+  classifyFinalPrice,
+  finalPriceSchema,
+  maxWithApproval,
+  trackingProgress,
   requiresDestination,
 } from '../src/index.js';
 
@@ -91,5 +95,27 @@ describe('schemas', () => {
       createUrgentSchema.safeParse({ ...base, pickupLabel: 'Av. Paulista, 1000', method: 'PIX' })
         .success,
     ).toBe(true);
+  });
+});
+
+describe('final price', () => {
+  it('applies up to the cap, asks approval up to +10 %, refuses above', () => {
+    expect(classifyFinalPrice(10_000, 9_000)).toBe('OK');
+    expect(classifyFinalPrice(10_000, 10_000)).toBe('OK');
+    expect(classifyFinalPrice(10_000, 10_001)).toBe('NEEDS_APPROVAL');
+    expect(classifyFinalPrice(10_000, 11_000)).toBe('NEEDS_APPROVAL');
+    expect(classifyFinalPrice(10_000, 11_001)).toBe('TOO_HIGH');
+    expect(maxWithApproval(12_700)).toBe(13_970);
+  });
+  it('tracking progress goes from 0 to 1 and is clamped', () => {
+    expect(trackingProgress(4000, 4000)).toBe(0);
+    expect(trackingProgress(4000, 1000)).toBe(0.75);
+    expect(trackingProgress(4000, 5000)).toBe(0);
+    expect(trackingProgress(null, 100)).toBeNull();
+  });
+  it('final price must be whole cents within limits', () => {
+    expect(finalPriceSchema.safeParse({ priceCents: 12_000 }).success).toBe(true);
+    expect(finalPriceSchema.safeParse({ priceCents: 120.5 }).success).toBe(false);
+    expect(finalPriceSchema.safeParse({ priceCents: 500 }).success).toBe(false);
   });
 });

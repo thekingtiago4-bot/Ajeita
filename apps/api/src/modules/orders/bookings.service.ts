@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   assertTransition,
+  type BookingAction,
   type BookingActor,
   bookingActionsFor,
   type BookingDto,
@@ -315,6 +316,10 @@ export class BookingsService {
         cancellationFeeCents: true,
         cancelledBy: true,
         createdAt: true,
+        priceCapCents: true,
+        finalPriceAt: true,
+        priceChangeCents: true,
+        priceChangeReason: true,
         category: { select: { slug: true, name: true, icon: true, lateCancelFeeCents: true } },
         request: { select: { title: true, answers: true } },
         package: { select: { title: true } },
@@ -352,6 +357,19 @@ export class BookingsService {
     throw notFound(); // IDOR: not a participant ⇒ indistinguishable from "does not exist"
   }
 
+  /** Status actions plus the urgent price actions (DEC-035). */
+  private actionsFor(
+    b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
+    role: 'CLIENT' | 'PROFESSIONAL',
+  ): BookingAction[] {
+    const base = bookingActionsFor(b.status, role);
+    if (b.mode !== 'URGENT') return base;
+    const pending = b.priceChangeCents !== null;
+    if (role === 'CLIENT') return pending ? [...base, 'ANSWER_PRICE'] : base;
+    if (pending) return base.filter((a) => a !== 'AWAITING_CONFIRMATION');
+    return b.status === 'IN_PROGRESS' && !b.finalPriceAt ? [...base, 'SET_FINAL_PRICE'] : base;
+  }
+
   async get(userId: string, id: string): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b) throw notFound();
@@ -383,6 +401,12 @@ export class BookingsService {
           destinationLabel: u?.destinationLabel ?? null,
           pickup: showAddress ? (u?.pickup ?? null) : null,
           destination: showAddress ? (u?.destination ?? null) : null,
+          capCents: b.priceCapCents,
+          finalPriceSet: b.finalPriceAt !== null,
+          priceChange:
+            b.priceChangeCents !== null
+              ? { proposedCents: b.priceChangeCents, reason: b.priceChangeReason }
+              : null,
         };
       })(),
       client: { firstName: b.client.name?.split(' ')[0] ?? 'Cliente' },
@@ -393,7 +417,7 @@ export class BookingsService {
         verified: b.professional.verifiedAt !== null,
       },
       viewerRole: role,
-      allowedActions: bookingActionsFor(b.status, role),
+      allowedActions: this.actionsFor(b, role),
       cancellationFeeCents: b.cancellationFeeCents,
       cancelledBy: b.cancelledBy,
       events: b.events.map((e) => ({ toStatus: e.toStatus, at: e.at.toISOString() })),
@@ -464,6 +488,7 @@ export class BookingsService {
     tx: Tx,
     b: Omit<InsertBooking, 'mode' | 'proposalId' | 'packageId' | 'locationFromRequest'>,
     method: 'PIX' | 'CARD',
+    capCents: number,
   ): Promise<string> {
     const id = await this.insertBooking(tx, {
       ...b,
@@ -488,6 +513,7 @@ export class BookingsService {
     });
     await this.transition(tx, id, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
       acceptedAt: new Date(),
+      priceCapCents: Math.max(capCents, row.priceCents),
     });
     return id;
   }
@@ -549,9 +575,20 @@ export class BookingsService {
   ): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b || this.roleOf(b, userId) !== 'PROFESSIONAL') throw notFound();
-    await this.prisma.db.$transaction((tx) =>
-      this.transition(tx, id, b.status, to, 'PROFESSIONAL', userId),
-    );
+    if (to === 'AWAITING_CONFIRMATION' && b.priceChangeCents !== null)
+      throw new AppError(
+        'PRICE_APPROVAL_PENDING',
+        'Aguarde o cliente responder sobre o novo valor.',
+        HttpStatus.CONFLICT,
+      );
+    // Live position is shared only while heading to the job (DEC-035): stop at arrival.
+    const stopTracking: Prisma.BookingUpdateManyMutationInput =
+      to === 'IN_PROGRESS' ? { proLocationAt: null, trackingStartM: null } : {};
+    await this.prisma.db.$transaction(async (tx) => {
+      await this.transition(tx, id, b.status, to, 'PROFESSIONAL', userId, stopTracking);
+      if (to === 'IN_PROGRESS')
+        await tx.$executeRaw`UPDATE bookings SET pro_location = NULL WHERE id = ${id}::uuid`;
+    });
     await this.announce(id, to, 'PROFESSIONAL');
     return this.get(userId, id);
   }

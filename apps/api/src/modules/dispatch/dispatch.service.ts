@@ -504,6 +504,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
           destination: u.destination,
         },
         u.method,
+        u.quote.maxCents,
       );
     });
     await this.bookings.afterUrgentAccepted(bookingId);

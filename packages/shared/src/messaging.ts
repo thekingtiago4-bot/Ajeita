@@ -67,6 +67,8 @@ export const NOTIFICATION_TYPES = [
   'URGENT_OFFER',
   'URGENT_ASSIGNED',
   'URGENT_NO_PROFESSIONAL',
+  'PRICE_APPROVAL_REQUESTED',
+  'PRICE_APPROVAL_ANSWERED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -116,7 +118,9 @@ type CopyInput =
   | { type: 'MESSAGE_RECEIVED'; from: string; preview: string }
   | { type: 'URGENT_OFFER'; category: string; distanceKm: number; netCents: number }
   | { type: 'URGENT_ASSIGNED'; proName: string; etaMin: number }
-  | { type: 'URGENT_NO_PROFESSIONAL'; category: string };
+  | { type: 'URGENT_NO_PROFESSIONAL'; category: string }
+  | { type: 'PRICE_APPROVAL_REQUESTED'; proName: string; priceCents: number; capCents: number }
+  | { type: 'PRICE_APPROVAL_ANSWERED'; approved: boolean; priceCents: number };
 
 /** Single source of truth for notification copy (pt-BR), shared by push and the in-app center. */
 export function notificationCopy(input: CopyInput): { title: string; body: string } {
@@ -174,6 +178,21 @@ export function notificationCopy(input: CopyInput): { title: string; body: strin
         title: 'Nenhum profissional disponível agora',
         body: `Não encontramos ${input.category.toLowerCase()} por perto. Nada foi cobrado.`,
       };
+    case 'PRICE_APPROVAL_REQUESTED':
+      return {
+        title: 'Aprovar novo valor?',
+        body: `${input.proName} pediu ${formatBRL(input.priceCents)} (máximo combinado: ${formatBRL(input.capCents)}). Toque para aprovar ou recusar.`,
+      };
+    case 'PRICE_APPROVAL_ANSWERED':
+      return input.approved
+        ? {
+            title: 'Novo valor aprovado',
+            body: `O cliente aprovou ${formatBRL(input.priceCents)}.`,
+          }
+        : {
+            title: 'Novo valor recusado',
+            body: `O cliente manteve o máximo combinado: ${formatBRL(input.priceCents)}.`,
+          };
     case 'MESSAGE_RECEIVED': {
       const preview = input.preview.length > 80 ? `${input.preview.slice(0, 79)}…` : input.preview;
       return { title: input.from, body: preview };

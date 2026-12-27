@@ -145,6 +145,12 @@ export interface BookingDto {
     destinationLabel: string | null;
     pickup: { lat: number; lng: number } | null;
     destination: { lat: number; lng: number } | null;
+    /** Maximum agreed when calling (top of the range). */
+    capCents: number | null;
+    /** Final price set by the professional (null until then). */
+    finalPriceSet: boolean;
+    /** Price above the cap waiting for the client's answer. */
+    priceChange: { proposedCents: number; reason: string | null } | null;
   } | null;
   client: { firstName: string };
   professional: { id: string; displayName: string; avatarUrl: string | null; verified: boolean };
@@ -157,7 +163,14 @@ export interface BookingDto {
 }
 
 export type BookingAction =
-  'PAY' | 'EN_ROUTE' | 'IN_PROGRESS' | 'AWAITING_CONFIRMATION' | 'CONFIRM' | 'CANCEL';
+  | 'PAY'
+  | 'EN_ROUTE'
+  | 'IN_PROGRESS'
+  | 'AWAITING_CONFIRMATION'
+  | 'CONFIRM'
+  | 'CANCEL'
+  | 'SET_FINAL_PRICE'
+  | 'ANSWER_PRICE';
 
 /** UI actions available to each side for a status (mirrors booking-state transitions). */
 export function bookingActionsFor(

@@ -62,6 +62,8 @@ describe('booking actions', () => {
             expect(status).toBe('PENDING_PAYMENT');
             continue;
           }
+          // Price actions are added by the API for urgent bookings; they do not change status.
+          if (action === 'SET_FINAL_PRICE' || action === 'ANSWER_PRICE') continue;
           expect(
             canTransition(status, target[action], actorOf[role]),
             `${role} ${status} -> ${action}`,

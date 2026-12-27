@@ -483,6 +483,14 @@ model Booking {
   status               BookingStatus                          @default(PENDING_PAYMENT)
   cancelledBy          CancelActor?                           @map("cancelled_by")
   cancellationFeeCents Int?                                   @map("cancellation_fee_cents")
+  /// Urgent calls (DEC-034/035): maximum agreed, final price, pending change above the cap, live position.
+  priceCapCents        Int?                                   @map("price_cap_cents")
+  finalPriceAt         DateTime?                              @map("final_price_at") @db.Timestamptz(3)
+  priceChangeCents     Int?                                   @map("price_change_cents")
+  priceChangeReason    String?                                @map("price_change_reason")
+  proLocation          Unsupported("geography(Point, 4326)")? @map("pro_location")
+  proLocationAt        DateTime?                              @map("pro_location_at") @db.Timestamptz(3)
+  trackingStartM       Int?                                   @map("tracking_start_m")
   createdAt            DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 

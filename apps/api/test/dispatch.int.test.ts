@@ -3,6 +3,7 @@ import {
   type UrgentCallDto,
   type BookingDto,
   DISPATCH_WAVE_MS,
+  type TrackingDto,
 } from '@ajeita/shared';
 import { type INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -376,5 +377,229 @@ describe('urgent dispatch (integration)', () => {
     expect(mine).toHaveLength(0);
     await api().get(`/v1/requests/${u.id}`).set('Authorization', c.auth).expect(404);
     await api().post(`/v1/requests/${u.id}/cancel`).set('Authorization', c.auth).expect(404);
+  });
+
+  // ───── After the accept: live position and final price (DEC-035) ─────
+
+  async function accepted() {
+    const c = await authAs(app);
+    const p = await pro('A', 3);
+    const u = await call(c.auth);
+    const offer = (await offersOf(p.auth))[0];
+    const { bookingId } = (
+      await api()
+        .post(`/v1/pro/dispatch/offers/${offer?.id ?? ''}/accept`)
+        .set('Authorization', p.auth)
+        .expect(200)
+    ).body as { bookingId: string };
+    return { c, p, u, bookingId };
+  }
+  const bookingOf = async (auth: string, id: string) =>
+    (await api().get(`/v1/bookings/${id}`).set('Authorization', auth).expect(200))
+      .body as BookingDto;
+  const status = (auth: string, id: string, to: string) =>
+    api().post(`/v1/bookings/${id}/status`).set('Authorization', auth).send({ to });
+
+  it('shares the professional position only while heading out', async () => {
+    const { c, p, bookingId } = await accepted();
+    const track = async () =>
+      (
+        await api()
+          .get(`/v1/bookings/${bookingId}/tracking`)
+          .set('Authorization', c.auth)
+          .expect(200)
+      ).body as TrackingDto;
+    expect((await track()).sharing).toBe(false);
+
+    await api()
+      .put(`/v1/bookings/${bookingId}/location`)
+      .set('Authorization', p.auth)
+      .send(northOf(here, 3))
+      .expect(204);
+    const t1 = await track();
+    expect(t1.sharing).toBe(true);
+    expect(t1.distanceM).toBeGreaterThan(2900);
+    expect(t1.progress).toBe(0);
+    expect(t1.target?.lat).toBeCloseTo(here.lat, 4);
+
+    await status(p.auth, bookingId, 'EN_ROUTE').expect(200);
+    await api()
+      .put(`/v1/bookings/${bookingId}/location`)
+      .set('Authorization', p.auth)
+      .send(northOf(here, 1))
+      .expect(204);
+    const t2 = await track();
+    expect(t2.progress).toBeGreaterThan(0.6);
+    expect(t2.etaMin).toBeLessThan(t1.etaMin ?? 0);
+
+    // Only the booking's professional sends; strangers get 404.
+    await api()
+      .put(`/v1/bookings/${bookingId}/location`)
+      .set('Authorization', c.auth)
+      .send(here)
+      .expect(404);
+    const stranger = await authAs(app);
+    await api()
+      .get(`/v1/bookings/${bookingId}/tracking`)
+      .set('Authorization', stranger.auth)
+      .expect(404);
+
+    // Arrived: sharing stops and the stored position is wiped.
+    await status(p.auth, bookingId, 'IN_PROGRESS').expect(200);
+    expect((await track()).position).toBeNull();
+    const off = await api()
+      .put(`/v1/bookings/${bookingId}/location`)
+      .set('Authorization', p.auth)
+      .send(here)
+      .expect(409);
+    expect(errorOf(off).code).toBe('TRACKING_OFF');
+    const raw = await db().$queryRaw<
+      Array<{ has: boolean }>
+    >`SELECT pro_location IS NOT NULL AS has FROM bookings WHERE id = ${bookingId}::uuid`;
+    expect(raw[0]?.has).toBe(false);
+  });
+
+  it('hides a stale position', async () => {
+    const { c, p, bookingId } = await accepted();
+    await api()
+      .put(`/v1/bookings/${bookingId}/location`)
+      .set('Authorization', p.auth)
+      .send(northOf(here, 2))
+      .expect(204);
+    await db().booking.update({
+      where: { id: bookingId },
+      data: { proLocationAt: new Date(Date.now() - 3 * 60_000) },
+    });
+    const t = (
+      await api().get(`/v1/bookings/${bookingId}/tracking`).set('Authorization', c.auth).expect(200)
+    ).body as TrackingDto;
+    expect(t.sharing).toBe(false);
+    expect(t.position).toBeNull();
+  });
+
+  it('final price under the cap applies directly and refunds the difference', async () => {
+    const { c, p, bookingId } = await accepted();
+    await status(p.auth, bookingId, 'IN_PROGRESS').expect(200);
+    const before = await bookingOf(p.auth, bookingId);
+    expect(before.allowedActions).toContain('SET_FINAL_PRICE');
+    const lower = before.price.serviceCents - 1000;
+    const after = (
+      await api()
+        .post(`/v1/bookings/${bookingId}/final-price`)
+        .set('Authorization', p.auth)
+        .send({ priceCents: lower })
+        .expect(200)
+    ).body as BookingDto;
+    expect(after.price.serviceCents).toBe(lower);
+    expect(after.allowedActions).not.toContain('SET_FINAL_PRICE');
+    const pay = await db().payment.findFirstOrThrow({
+      where: { bookingId, idempotencyKey: { endsWith: ':capture' } },
+    });
+    expect(pay.refundedCents).toBe(before.price.totalCents - after.price.totalCents);
+    const again = await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: lower })
+      .expect(409);
+    expect(errorOf(again).code).toBe('FINAL_PRICE_ALREADY_SET');
+    expect((await bookingOf(c.auth, bookingId)).price.serviceCents).toBe(lower);
+  });
+
+  it('above the cap needs a reason and the client approval; finishing waits for it', async () => {
+    const { c, p, bookingId } = await accepted();
+    await status(p.auth, bookingId, 'IN_PROGRESS').expect(200);
+    const b = await bookingOf(p.auth, bookingId);
+    const cap = b.urgent?.capCents ?? 0;
+    expect(cap).toBeGreaterThan(b.price.serviceCents);
+    const tooHigh = await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: cap * 2 })
+      .expect(400);
+    expect(errorOf(tooHigh).code).toBe('FINAL_PRICE_TOO_HIGH');
+    const proposed = cap + Math.floor(cap * 0.05);
+    const noReason = await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: proposed })
+      .expect(400);
+    expect(errorOf(noReason).code).toBe('FINAL_PRICE_REASON_REQUIRED');
+    await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: proposed, reason: 'Câmara de ar precisou ser trocada' })
+      .expect(200);
+
+    const pending = await status(p.auth, bookingId, 'AWAITING_CONFIRMATION').expect(409);
+    expect(errorOf(pending).code).toBe('PRICE_APPROVAL_PENDING');
+    const seen = await bookingOf(c.auth, bookingId);
+    expect(seen.allowedActions).toContain('ANSWER_PRICE');
+    expect(seen.urgent?.priceChange).toEqual({
+      proposedCents: proposed,
+      reason: 'Câmara de ar precisou ser trocada',
+    });
+    expect(
+      await db().notification.count({
+        where: { userId: c.userId, type: 'PRICE_APPROVAL_REQUESTED' },
+      }),
+    ).toBe(1);
+
+    // Two taps at once: answered once.
+    const answers = await Promise.all(
+      [1, 2].map(() =>
+        api()
+          .post(`/v1/bookings/${bookingId}/final-price/answer`)
+          .set('Authorization', c.auth)
+          .send({ approve: true }),
+      ),
+    );
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    const done = await bookingOf(c.auth, bookingId);
+    expect(done.price.serviceCents).toBe(proposed);
+    const extra = await db().payment.findFirstOrThrow({
+      where: { bookingId, idempotencyKey: { endsWith: ':adjust' } },
+    });
+    expect(extra.amountCents).toBe(done.price.totalCents - b.price.totalCents);
+    await status(p.auth, bookingId, 'AWAITING_CONFIRMATION').expect(200);
+  });
+
+  it('a rejected increase keeps the agreed maximum; the professional cannot answer', async () => {
+    const { c, p, bookingId } = await accepted();
+    await status(p.auth, bookingId, 'IN_PROGRESS').expect(200);
+    const cap = (await bookingOf(p.auth, bookingId)).urgent?.capCents ?? 0;
+    await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: cap + 500, reason: 'Peça extra' })
+      .expect(200);
+    await api()
+      .post(`/v1/bookings/${bookingId}/final-price/answer`)
+      .set('Authorization', p.auth)
+      .send({ approve: true })
+      .expect(404);
+    const b = (
+      await api()
+        .post(`/v1/bookings/${bookingId}/final-price/answer`)
+        .set('Authorization', c.auth)
+        .send({ approve: false })
+        .expect(200)
+    ).body as BookingDto;
+    expect(b.price.serviceCents).toBe(cap);
+    expect(b.urgent?.priceChange).toBeNull();
+    expect(
+      await db().notification.count({
+        where: { userId: p.userId, type: 'PRICE_APPROVAL_ANSWERED' },
+      }),
+    ).toBe(1);
+  });
+
+  it('final price only during the service', async () => {
+    const { p, bookingId } = await accepted();
+    const r = await api()
+      .post(`/v1/bookings/${bookingId}/final-price`)
+      .set('Authorization', p.auth)
+      .send({ priceCents: 5000 })
+      .expect(409);
+    expect(errorOf(r).code).toBe('FINAL_PRICE_NOT_NOW');
   });
 });
