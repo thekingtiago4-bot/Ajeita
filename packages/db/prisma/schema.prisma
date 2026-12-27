@@ -393,6 +393,7 @@ model ServiceRequest {
   proposals     Proposal[]
   bookings      Booking[]
   conversations Conversation[]
+  offers        DispatchOffer[]
 
   @@index([clientId, createdAt(sort: Desc)])
   @@index([categoryId, status])
@@ -493,7 +494,6 @@ model Booking {
   package       ServicePackage?     @relation(fields: [packageId], references: [id])
   address       Address?            @relation(fields: [addressId], references: [id])
   events        BookingEvent[]
-  offers        DispatchOffer[]
   payments      Payment[]
   ledger        LedgerEntry[]
   disputes      Dispute[]
@@ -528,19 +528,21 @@ enum OfferResponse {
   TIMEOUT
 }
 
+/// One offer of an urgent call to one online professional (PRODUCT §4.4, DEC-034).
 model DispatchOffer {
   id             String         @id @default(uuid()) @db.Uuid
-  bookingId      String         @map("booking_id") @db.Uuid
+  requestId      String         @map("request_id") @db.Uuid
   professionalId String         @map("professional_id") @db.Uuid
   wave           Int            @db.SmallInt
   offeredAt      DateTime       @default(now()) @map("offered_at") @db.Timestamptz(3)
   respondedAt    DateTime?      @map("responded_at") @db.Timestamptz(3)
   response       OfferResponse?
 
-  booking      Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  request      ServiceRequest      @relation(fields: [requestId], references: [id], onDelete: Cascade)
   professional ProfessionalProfile @relation(fields: [professionalId], references: [id])
 
-  @@unique([bookingId, professionalId])
+  @@unique([requestId, professionalId])
+  @@index([professionalId, response])
   @@map("dispatch_offers")
 }
 

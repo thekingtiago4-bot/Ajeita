@@ -64,6 +64,9 @@ export const NOTIFICATION_TYPES = [
   'BOOKING_COMPLETED',
   'BOOKING_CANCELLED',
   'MESSAGE_RECEIVED',
+  'URGENT_OFFER',
+  'URGENT_ASSIGNED',
+  'URGENT_NO_PROFESSIONAL',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -72,7 +75,9 @@ export type NotificationLink =
   | { screen: 'request'; id: string }
   | { screen: 'booking'; id: string }
   | { screen: 'opportunity'; id: string }
-  | { screen: 'conversation'; id: string };
+  | { screen: 'conversation'; id: string }
+  | { screen: 'urgent'; id: string }
+  | { screen: 'agenda' };
 
 export interface NotificationDto {
   id: string;
@@ -108,7 +113,10 @@ type CopyInput =
   | { type: 'BOOKING_AWAITING_CONFIRMATION'; proName: string }
   | { type: 'BOOKING_COMPLETED'; netCents: number }
   | { type: 'BOOKING_CANCELLED'; by: 'cliente' | 'profissional'; title: string }
-  | { type: 'MESSAGE_RECEIVED'; from: string; preview: string };
+  | { type: 'MESSAGE_RECEIVED'; from: string; preview: string }
+  | { type: 'URGENT_OFFER'; category: string; distanceKm: number; netCents: number }
+  | { type: 'URGENT_ASSIGNED'; proName: string; etaMin: number }
+  | { type: 'URGENT_NO_PROFESSIONAL'; category: string };
 
 /** Single source of truth for notification copy (pt-BR), shared by push and the in-app center. */
 export function notificationCopy(input: CopyInput): { title: string; body: string } {
@@ -151,6 +159,21 @@ export function notificationCopy(input: CopyInput): { title: string; body: strin
       };
     case 'BOOKING_CANCELLED':
       return { title: 'Agendamento cancelado', body: `O ${input.by} cancelou “${input.title}”.` };
+    case 'URGENT_OFFER':
+      return {
+        title: `Chamado urgente: ${input.category}`,
+        body: `A ${String(input.distanceKm).replace('.', ',')} km de você · você recebe ${formatBRL(input.netCents)}. Aceite rápido!`,
+      };
+    case 'URGENT_ASSIGNED':
+      return {
+        title: `${input.proName} aceitou seu chamado`,
+        body: `Chega em cerca de ${input.etaMin} min. Acompanhe pelo app.`,
+      };
+    case 'URGENT_NO_PROFESSIONAL':
+      return {
+        title: 'Nenhum profissional disponível agora',
+        body: `Não encontramos ${input.category.toLowerCase()} por perto. Nada foi cobrado.`,
+      };
     case 'MESSAGE_RECEIVED': {
       const preview = input.preview.length > 80 ? `${input.preview.slice(0, 79)}…` : input.preview;
       return { title: input.from, body: preview };

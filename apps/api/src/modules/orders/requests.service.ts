@@ -118,7 +118,7 @@ export class RequestsService {
 
   async listMine(clientId: string): Promise<ServiceRequestDto[]> {
     const rows = await this.prisma.db.serviceRequest.findMany({
-      where: { clientId },
+      where: { clientId, mode: 'SCHEDULED' },
       orderBy: { createdAt: 'desc' },
       take: 50,
       select: { id: true },
@@ -128,7 +128,7 @@ export class RequestsService {
 
   async getForClient(clientId: string, id: string): Promise<ServiceRequestDto> {
     const r = await this.prisma.db.serviceRequest.findFirst({
-      where: { id, clientId },
+      where: { id, clientId, mode: 'SCHEDULED' },
       select: {
         id: true,
         status: true,
@@ -215,12 +215,12 @@ export class RequestsService {
     const db = this.prisma.db;
     await db.$transaction(async (tx) => {
       const res = await tx.serviceRequest.updateMany({
-        where: { id, clientId, status: { in: ['OPEN', 'PROPOSALS_CLOSED'] } },
+        where: { id, clientId, mode: 'SCHEDULED', status: { in: ['OPEN', 'PROPOSALS_CLOSED'] } },
         data: { status: 'CANCELLED' },
       });
       if (res.count !== 1) {
         const exists = await tx.serviceRequest.findFirst({
-          where: { id, clientId },
+          where: { id, clientId, mode: 'SCHEDULED' },
           select: { id: true },
         });
         if (!exists) throw notFound();
@@ -366,6 +366,7 @@ export class RequestsService {
       LEFT JOIN addresses a ON a.id = r.address_id
       LEFT JOIN proposals mp ON mp.request_id = r.id AND mp.professional_id = p.id
       WHERE p.id = ${pro.id}::uuid
+        AND r.mode = 'SCHEDULED'
         AND r.client_id <> p.user_id
         AND r.expires_at > now()
         AND (r.status = 'OPEN' OR (mp.id IS NOT NULL AND r.status IN ('PROPOSALS_CLOSED', 'BOOKED')))

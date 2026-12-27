@@ -40,6 +40,28 @@ export interface InsertBooking {
   scheduledStart: Date;
   serviceCents: number;
   proPlan: boolean;
+  /** Urgent dispatch (DEC-034): mode and optional tow destination. */
+  mode?: 'SCHEDULED' | 'URGENT';
+  destination?: { lat: number; lng: number } | null;
+}
+
+/** Shape of service_requests.answers for urgent calls (written by DispatchService). */
+export interface UrgentAnswers {
+  urgent: {
+    pickup: { lat: number; lng: number };
+    pickupLabel: string;
+    destination: { lat: number; lng: number } | null;
+    destinationLabel: string | null;
+    tripM: number | null;
+    note: string | null;
+    method: 'PIX' | 'CARD';
+    quote: { estimateCents: number; minCents: number; maxCents: number };
+  };
+}
+
+export function urgentAnswers(answers: unknown): UrgentAnswers['urgent'] | null {
+  const u = (answers as Partial<UrgentAnswers> | null)?.urgent;
+  return u && typeof u === 'object' && typeof u.pickupLabel === 'string' ? u : null;
 }
 
 const notFound = () =>
@@ -163,11 +185,15 @@ export class BookingsService {
     const location = b.locationFromRequest
       ? Prisma.sql`(SELECT location FROM service_requests WHERE id = ${b.requestId}::uuid)`
       : Prisma.sql`(SELECT location FROM addresses WHERE id = ${b.addressId}::uuid)`;
+    const mode = b.mode ?? 'SCHEDULED';
+    const destination = b.destination
+      ? Prisma.sql`ST_SetSRID(ST_MakePoint(${b.destination.lng}, ${b.destination.lat}), 4326)::geography`
+      : Prisma.sql`NULL`;
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       INSERT INTO bookings (id, client_id, professional_id, category_id, mode, request_id, proposal_id, package_id,
-        address_id, location, scheduled_start, price_cents, client_fee_cents, commission_cents, status, updated_at)
-      VALUES (gen_random_uuid(), ${b.clientId}::uuid, ${b.professionalId}::uuid, ${b.categoryId}::uuid, 'SCHEDULED',
-        ${b.requestId}::uuid, ${b.proposalId}::uuid, ${b.packageId}::uuid, ${b.addressId}::uuid, ${location},
+        address_id, location, destination, scheduled_start, price_cents, client_fee_cents, commission_cents, status, updated_at)
+      VALUES (gen_random_uuid(), ${b.clientId}::uuid, ${b.professionalId}::uuid, ${b.categoryId}::uuid, ${mode}::"CategoryMode",
+        ${b.requestId}::uuid, ${b.proposalId}::uuid, ${b.packageId}::uuid, ${b.addressId}::uuid, ${location}, ${destination},
         ${b.scheduledStart}, ${price.serviceCents}, ${price.clientFeeCents}, ${price.commissionCents}, 'PENDING_PAYMENT', now())
       RETURNING id`;
     const id = rows[0]?.id;
@@ -289,8 +315,8 @@ export class BookingsService {
         cancellationFeeCents: true,
         cancelledBy: true,
         createdAt: true,
-        category: { select: { slug: true, name: true, icon: true } },
-        request: { select: { title: true } },
+        category: { select: { slug: true, name: true, icon: true, lateCancelFeeCents: true } },
+        request: { select: { title: true, answers: true } },
         package: { select: { title: true } },
         address: {
           select: {
@@ -336,7 +362,7 @@ export class BookingsService {
       id: b.id,
       status: b.status,
       mode: b.mode === 'URGENT' ? 'URGENT' : 'SCHEDULED',
-      category: b.category,
+      category: { slug: b.category.slug, name: b.category.name, icon: b.category.icon },
       title: b.request?.title ?? b.package?.title ?? b.category.name,
       scheduledStart: b.scheduledStart?.toISOString() ?? null,
       price: {
@@ -349,6 +375,16 @@ export class BookingsService {
       },
       address: showAddress ? b.address : null,
       district: b.address?.district ?? null,
+      urgent: (() => {
+        if (b.mode !== 'URGENT') return null;
+        const u = urgentAnswers(b.request?.answers);
+        return {
+          pickupLabel: showAddress ? (u?.pickupLabel ?? null) : null,
+          destinationLabel: u?.destinationLabel ?? null,
+          pickup: showAddress ? (u?.pickup ?? null) : null,
+          destination: showAddress ? (u?.destination ?? null) : null,
+        };
+      })(),
       client: { firstName: b.client.name?.split(' ')[0] ?? 'Cliente' },
       professional: {
         id: b.professional.id,
@@ -418,6 +454,58 @@ export class BookingsService {
     await tx.bookingEvent.create({
       data: { bookingId: id, fromStatus: from, toStatus: to, actorId, actorType: actor },
     });
+  }
+
+  /**
+   * Urgent call accepted (DEC-034): the client pre-authorized payment when calling, so the booking
+   * starts CONFIRMED, with a sandbox capture (DEC-028) — same records as a regular payment.
+   */
+  async insertUrgentConfirmed(
+    tx: Tx,
+    b: Omit<InsertBooking, 'mode' | 'proposalId' | 'packageId' | 'locationFromRequest'>,
+    method: 'PIX' | 'CARD',
+  ): Promise<string> {
+    const id = await this.insertBooking(tx, {
+      ...b,
+      mode: 'URGENT',
+      proposalId: null,
+      packageId: null,
+      locationFromRequest: true,
+    });
+    const row = await tx.booking.findUniqueOrThrow({
+      where: { id },
+      select: { priceCents: true, clientFeeCents: true },
+    });
+    await tx.payment.create({
+      data: {
+        bookingId: id,
+        provider: 'sandbox',
+        method,
+        amountCents: row.priceCents + row.clientFeeCents,
+        status: 'CAPTURED',
+        idempotencyKey: `booking:${id}:capture`,
+      },
+    });
+    await this.transition(tx, id, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
+      acceptedAt: new Date(),
+    });
+    return id;
+  }
+
+  /** Side effects once an urgent booking is committed: live hints + chat opened with contacts unlocked. */
+  async afterUrgentAccepted(id: string): Promise<void> {
+    const b = await this.prisma.db.booking.findUnique({
+      where: { id },
+      select: { clientId: true, professional: { select: { userId: true } } },
+    });
+    if (!b) return;
+    this.realtime.emitToUser(b.clientId, 'booking.updated', { bookingId: id });
+    this.realtime.emitToUser(b.professional.userId, 'booking.updated', { bookingId: id });
+    const conv = await this.conversations.ensureForBooking(id);
+    await this.conversations.system(
+      conv,
+      'Chamado aceito. O pagamento já estava autorizado: contatos e local liberados.',
+    );
   }
 
   /**
@@ -499,6 +587,7 @@ export class BookingsService {
           scheduledStart: b.scheduledStart ?? undefined,
           acceptedAt: b.acceptedAt ?? undefined,
           enRoute: b.status === 'EN_ROUTE',
+          urgentLateFeeCents: b.category.lateCancelFeeCents ?? undefined,
         }).feeCents;
     await this.prisma.db.$transaction((tx) =>
       this.transition(tx, id, b.status, 'CANCELLED', role, userId, {

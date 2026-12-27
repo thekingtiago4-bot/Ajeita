@@ -11,6 +11,7 @@ import { StorageModule } from './modules/storage/storage.module.js';
 import { SearchModule } from './modules/search/search.module.js';
 import { GeocodingModule } from './modules/geocoding/geocoding.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
+import { DispatchModule } from './modules/dispatch/dispatch.module.js';
 import { ConversationsModule } from './modules/conversations/conversations.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
@@ -60,6 +61,7 @@ export class AppModule {
         ProfessionalsModule,
         SearchModule,
         OrdersModule,
+        DispatchModule,
         CatalogModule,
         AdminModule,
       ],

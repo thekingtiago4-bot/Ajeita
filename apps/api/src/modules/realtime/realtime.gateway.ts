@@ -56,4 +56,5 @@ export type RealtimeEvent =
   | { type: 'message'; conversationId: string }
   | { type: 'booking.updated'; bookingId: string }
   | { type: 'request.updated'; requestId: string }
-  | { type: 'opportunity.new'; requestId: string };
+  | { type: 'opportunity.new'; requestId: string }
+  | { type: 'dispatch.offer'; requestId: string };

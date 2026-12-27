@@ -71,3 +71,21 @@ describe('formatChatTime', () => {
     expect(formatChatTime('2026-12-01T15:00:00Z', now)).toBe('01/12');
   });
 });
+
+describe('urgent notification copy', () => {
+  it('shows distance with a decimal comma and the net payout', () => {
+    expect(
+      notificationCopy({
+        type: 'URGENT_OFFER',
+        category: 'Borracheiro',
+        distanceKm: 2.5,
+        netCents: 9840,
+      }).body,
+    ).toBe('A 2,5 km de você · você recebe R$ 98,40. Aceite rápido!');
+  });
+  it('tells the client nothing was charged when nobody accepts', () => {
+    expect(
+      notificationCopy({ type: 'URGENT_NO_PROFESSIONAL', category: 'Guincho' }).body,
+    ).toContain('Nada foi cobrado');
+  });
+});

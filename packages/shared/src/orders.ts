@@ -139,6 +139,13 @@ export interface BookingDto {
     state: string;
   } | null;
   district: string | null;
+  /** Urgent calls: where to go (exact point only once paid, like the address). */
+  urgent: {
+    pickupLabel: string | null;
+    destinationLabel: string | null;
+    pickup: { lat: number; lng: number } | null;
+    destination: { lat: number; lng: number } | null;
+  } | null;
   client: { firstName: string };
   professional: { id: string; displayName: string; avatarUrl: string | null; verified: boolean };
   viewerRole: 'CLIENT' | 'PROFESSIONAL';
