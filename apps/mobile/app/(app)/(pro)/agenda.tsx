@@ -9,6 +9,7 @@ import { OrderCard } from '@/features/orders/OrderCard';
 import { useBookings } from '@/features/orders/useOrders';
 import { summarizeAvailability } from '@/features/pro/availabilitySummary';
 import { useAvailability } from '@/features/pro/usePro';
+import { UrgentPanel } from '@/features/urgent/UrgentPanel';
 import { useRefetchOnFocus } from '@/lib/useRefetchOnFocus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Card, EmptyState, ErrorState, ListItem, Skeleton, Text } from '@/ui';
@@ -53,6 +54,7 @@ export default function AgendaTab() {
           <Text variant="title1">Olá, {me?.name?.split(' ')[0] ?? 'profissional'}</Text>
           <NotificationBell />
         </View>
+        <UrgentPanel />
         <Card padded={false} style={{ paddingHorizontal: t.space[4] }}>
           <ListItem
             icon="Clock"

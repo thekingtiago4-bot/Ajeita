@@ -12,3 +12,13 @@ overrides:
   effect: 3.22.5
   # GHSA-37g9-w4hg-h9qr (pong DoS) via socket.io-client > engine.io-client > ws. Remove when engine.io bumps it.
   ws@>=8.0.0 <8.23.0: 8.23.1
+  # GHSA-f763-mv98-7rv9 (SQL injection, MySQL only) via prisma > mysql2. We use PostgreSQL; bump anyway.
+  mysql2@<3.25.0: 3.27.0
+auditConfig:
+  # domutils (via react-native-svg > css-select@5): DoS on deeply nested/wide documents and in getFeed().
+  # The app never parses SVG/XML/RSS strings (no SvgXml/SvgCss/SvgUri; only SVG components), so the
+  # vulnerable paths are unreachable. Fix needs css-select@7 (domutils 4); react-native-svg 15.16.2 still
+  # pins css-select ^5. Remove when react-native-svg updates. Justified in docs/SECURITY.md §6.
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr

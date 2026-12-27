@@ -47,4 +47,9 @@ describe('flattenPages', () => {
     };
     expect(flattenPages(data).map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
+
+  it('urgent hints refresh the call and the offers list', () => {
+    expect(staleKeysFor('request.updated', { requestId: 'r1' })).toContainEqual(['urgent', 'r1']);
+    expect(staleKeysFor('dispatch.offer', { requestId: 'r1' })).toEqual([['dispatch-offers']]);
+  });
 });

@@ -80,6 +80,18 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Produção recusa `STORAGE_DRIVER=local` e chaves de dev (`DATA_ENCRYPTION_KEY`, `DOCUMENT_HASH_KEY`).
 - Pendente: remover EXIF/GPS das imagens no servidor (hoje o app pede `exif: false`), antivírus em uploads, política de retenção/exclusão dos documentos KYC.
 
+### Sprint 6B — chamado urgente e localização
+
+- Posição do profissional só é gravada enquanto ele está **online** (toggle explícito) e só vale por 5 min (`PRESENCE_FRESH_MS`); offline não recebe chamado nem envia posição. Base legal: execução de contrato; o app explica o uso ao pedir a permissão.
+- O profissional vê só distância aproximada (`publicDistanceKm`) e o valor líquido antes de aceitar; local exato e destino só depois do aceite (pagamento já autorizado).
+- Aceite único por compare-and-set (`OPEN → BOOKED`), testado com 4 aceites simultâneos; oferta de outro profissional → 404 (IDOR testado).
+- Um chamado ativo por cliente (lock consultivo por cliente) e limite de 10 chamados/min por usuário.
+
+### Dependências com alerta (revisado em 2026-12-27)
+
+- `mysql2` (via Prisma CLI, GHSA-f763-mv98-7rv9, alta): só afeta MySQL — usamos PostgreSQL. Forçado 3.27.0 por override.
+- `domutils` (via `react-native-svg` → `css-select@5`, GHSA-42h4-gpjh-8xhf e GHSA-67qx-9g9r-35qr, altas): negação de serviço ao processar documentos XML/RSS muito aninhados. **Exceção justificada** (`auditConfig.ignoreGhsas` no `pnpm-workspace.yaml`): o app nunca interpreta SVG/XML/RSS vindo de fora (não usa `SvgXml`, `SvgCss` nem `SvgUri`; só componentes SVG próprios). A correção exige `css-select@7`, que o `react-native-svg` 15.16.2 ainda não adotou. Remover a exceção quando ele atualizar; proibido passar a renderizar SVG remoto enquanto isso.
+
 ### Pagamentos (planejado — DEC-032)
 
 - Cartão: tokenização no app pelo SDK do provedor (número, validade e CVV vão direto ao provedor); guardamos só `token`, bandeira, últimos 4 dígitos e validade mês/ano. Nunca logar nem trafegar PAN/CVV pela nossa API (escopo PCI SAQ-A).

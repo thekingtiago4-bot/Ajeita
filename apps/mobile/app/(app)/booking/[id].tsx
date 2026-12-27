@@ -256,17 +256,34 @@ export default function BookingScreen() {
               subtitle="Contato pelo chat do app"
             />
           )}
-          <ListItem
-            icon="MapPin"
-            title={
-              b.address ? `${b.address.street}, ${b.address.number}` : (b.district ?? 'Endereço')
-            }
-            subtitle={
-              b.address
-                ? `${b.address.complement ? `${b.address.complement} · ` : ''}${b.address.district}, ${b.address.city}/${b.address.state}`
-                : 'Endereço completo liberado após o pagamento'
-            }
-          />
+          {b.urgent ? (
+            <>
+              <ListItem
+                icon="MapPin"
+                title={b.urgent.pickupLabel ?? 'Local do atendimento'}
+                subtitle={
+                  b.urgent.pickup
+                    ? 'Local de atendimento'
+                    : 'Local liberado assim que o chamado for aceito'
+                }
+              />
+              {b.urgent.destinationLabel ? (
+                <ListItem icon="Truck" title={b.urgent.destinationLabel} subtitle="Destino" />
+              ) : null}
+            </>
+          ) : (
+            <ListItem
+              icon="MapPin"
+              title={
+                b.address ? `${b.address.street}, ${b.address.number}` : (b.district ?? 'Endereço')
+              }
+              subtitle={
+                b.address
+                  ? `${b.address.complement ? `${b.address.complement} · ` : ''}${b.address.district}, ${b.address.city}/${b.address.state}`
+                  : 'Endereço completo liberado após o pagamento'
+              }
+            />
+          )}
         </Card>
 
         <Card>

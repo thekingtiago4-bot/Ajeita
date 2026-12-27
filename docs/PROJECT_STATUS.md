@@ -1,15 +1,16 @@
 # Status do projeto
 
-_Atualizado em 2026-12-06. Sprints 0 a 5, 6A e 7 concluídas._
+_Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (parte 1) e 7 concluídas._
 
 ## Resumo
 
-| Sprint                               | Status       | Commit           |
-| ------------------------------------ | ------------ | ---------------- |
-| 0 — Planejamento e arquitetura       | ✅ concluída | `docs: sprint 0` |
-| 1 — Monorepo, infra e design system  | ✅ concluída | `feat: sprint 1` |
-| 2 — Banco, autenticação e permissões | ✅ concluída | `feat: sprint 2` |
-| 3 — App do cliente                   | ⏭️ próxima   | —                |
+| Sprint                                   | Status                                      |
+| ---------------------------------------- | ------------------------------------------- |
+| 0 a 5 — base, auth, apps, busca          | ✅ concluídas                               |
+| 6A — pedidos, propostas e agendamentos   | ✅ concluída                                |
+| 6B — chamado urgente (despacho em ondas) | ✅ parte 1 · parte 2 (mapa ao vivo) próxima |
+| 7 — chat, notificações e tempo real      | ✅ concluída                                |
+| 6C — vários dias + recorrência           | ⏭️ depois da 6B parte 2                     |
 
 ## Funcionalidades concluídas
 
@@ -70,9 +71,19 @@ _Atualizado em 2026-12-06. Sprints 0 a 5, 6A e 7 concluídas._
 
 **Sprint 7 (parte 2 — app, 2026-12-06):** aba Mensagens (cliente) e Mensagens (profissional) com não lidas no ícone da aba; tela de conversa (balões, avisos do sistema, "contato oculto" quando mascarado, aviso de pagamento in-app, paginação de mensagens antigas, marca como lida ao abrir); entradas pelo cartão da proposta ("Conversar"), pela proposta do profissional e pelo agendamento (ícone de chat); central de notificações com sino e contador na Início/Agenda/Mensagens, abre a tela certa ao tocar. Tempo real: `RealtimeProvider` mantém uma conexão socket.io com `/rt`, transforma as dicas do servidor em atualização das telas (`staleKeysFor`, testado) e desliga o polling de pedido/agendamento enquanto conectado (polling continua como plano B). Demonstração do Pages com chat e notificações simulados (o profissional/cliente fictício responde, mascaramento real). Push no aparelho: aguardando projeto EAS (DEC-033). Telas: `docs/screens/sprint7-*.png`.
 
+**Sprint 6B (parte 1 — chamado urgente, 2026-12-27):** guincho, borracheiro, chaveiro e bateria pelo atalho "Precisa agora?" da Início ou pela página da categoria. Cliente escolhe o local (localização atual ou endereço salvo) e, no guincho, o destino; vê a faixa de preço, quantos profissionais estão online e o tempo estimado; escolhe Pix/Cartão e chama. Tela de busca com barra de progresso, raio atual (3 → 6 → 10 → 20 km), quantos foram avisados, tempo restante e cancelamento grátis; quando alguém aceita, abre o agendamento já pago (sandbox) com local e destino; sem aceite em 2 min → "Ninguém disponível agora. Nada foi cobrado." Profissional: botão "Chamados urgentes" na Agenda (pede localização, envia posição a cada minuto só enquanto online), cartão do chamado com distância, trajeto, valor líquido, contagem de 30 s, Aceitar/Recusar. API: módulo `dispatch` (DEC-034) com ondas por timer + avanço na leitura, aceite único por compare-and-set, um chamado ativo por cliente, taxa de cancelamento tardio da categoria, destino a ≥ 300 m. Demonstração do Pages com a história completa (o profissional fictício aceita em ~9 s; no modo profissional chega um chamado ~6 s depois de ficar online). Telas: `docs/screens/urgent/*.png`.
+
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
+## Testes executados (saída real, 2026-12-27, após a Sprint 6B parte 1)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total`.
+- tokens: `Tests 28 passed (28)` · shared: `Tests 92 passed (92)` · API unit: `Tests 18 passed (18)` · API integração (PostGIS): `Tests 78 passed (78)` (11 novos de despacho: ondas, 4 aceites simultâneos → 1 vencedor, expiração sem cobrança, cancelamento, posição velha, IDOR, vazamento para fluxos agendados) · mobile: `Tests: 48 passed, 48 total` (telas de chamado e do profissional, história da demonstração).
+- `pnpm audit --prod --audit-level high` → `16 vulnerabilities found · Severity: 1 low | 13 moderate | 2 high (2 ignored)`, código de saída 0. As 3 altas novas eram avisos publicados depois da Sprint 7: `mysql2` corrigido por override; `domutils` (2) é exceção justificada em SECURITY §6 (caminho vulnerável não é usado pelo app).
+- `pnpm format:check` → `All matched files use Prettier code style!`
+- Playwright na demonstração (390×844, GPS simulado): borracheiro (cotação → busca → aceite → agendamento) e guincho com destino (trajeto 3,9 km); modo profissional (ficar online → chamado → aceitar → agendamento); zero erros no console. A captura achou dois problemas, corrigidos: "Trajeto 0 km" quando o destino era o próprio local (agora bloqueado, `DESTINATION_TOO_CLOSE`) e cor do botão online na web.
 
 ## Testes executados (saída real, 2026-12-06, após a Sprint 7)
 
@@ -105,6 +116,7 @@ _Atualizado em 2026-12-06. Sprints 0 a 5, 6A e 7 concluídas._
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
 - Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
+- Chamado urgente: falta acompanhar o profissional no mapa ao vivo (PRODUCT §4.4.5), ligação mascarada e ajuste do preço final (+10 % com aprovação, §4.4.6). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
@@ -120,10 +132,9 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 6B (chamado urgente)
+## Próxima tarefa prioritária — Sprint 6B parte 2 (acompanhamento ao vivo)
 
-1. Pedido urgente (guincho, borracheiro, chaveiro, bateria): localização atual + destino (guincho), faixa de preço com `estimateUrgentPrice`, pré-autorização simulada.
-2. Profissionais "online" (toggle no modo profissional + última posição), despacho em ondas de raio crescente (3 → 6 → 10 → 20 km, 30 s cada) com `DispatchOffer`; aceite único com compare-and-set; sem aceite → cancelamento sem cobrança.
-3. Testes de concorrência do aceite (vários profissionais aceitando ao mesmo tempo) e de expiração das ondas.
-4. Depois: Sprint 6C (serviços de vários dias + serviço recorrente, DEC-029) e Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`).
-5. Serviço recorrente aprovado (DEC-029) — implementar na Sprint 6C.
+1. Posição do profissional a caminho a cada 5–10 s (WebSocket), mapa na tela do agendamento urgente com distância e tempo de chegada atualizados; parar de compartilhar ao iniciar o serviço.
+2. Ajuste do preço final pelo profissional até o teto; acima do teto (+10 %) só com aprovação do cliente no app.
+3. Ligação mascarada: avaliar provedor (custo → pedir autorização antes de contratar).
+4. Depois: Sprint 6C (vários dias + recorrência, DEC-029) e Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`).

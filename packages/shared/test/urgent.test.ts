@@ -8,6 +8,7 @@ import {
   haversineM,
   presenceSchema,
   quoteUrgent,
+  MIN_TRIP_M,
   requiresDestination,
 } from '../src/index.js';
 
@@ -65,6 +66,9 @@ describe('geo helpers', () => {
   it('eta grows with distance', () => {
     expect(etaMinutes(0)).toBe(5);
     expect(etaMinutes(10_000)).toBe(35);
+  });
+  it('MIN_TRIP_M rejects a destination at the pickup', () => {
+    expect(MIN_TRIP_M).toBe(300);
   });
   it('only the tow needs a destination', () => {
     expect(requiresDestination('guincho')).toBe(true);

@@ -16,6 +16,8 @@ export const PRESENCE_FRESH_MS = 5 * 60_000;
 export const DESTINATION_CATEGORIES = ['guincho'] as const;
 /** Approach distance priced when no professional is online yet (km). */
 export const DEFAULT_APPROACH_KM = 5;
+/** A tow destination closer than this to the pickup is almost certainly a mistake. */
+export const MIN_TRIP_M = 300;
 export const URGENT_NIGHT_SURCHARGE_BPS = 2000;
 export const URGENT_SPREAD_BPS = 1500;
 

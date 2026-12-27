@@ -7,6 +7,10 @@ import {
   type OpportunityDto,
   type SearchResultDto,
   type ServiceRequestDto,
+  type DispatchOfferDto,
+  type PresenceDto,
+  type UrgentCallDto,
+  type UrgentQuoteDto,
 } from '@ajeita/shared';
 import { createDemoApi, DEMO_OTP } from '../mockApi';
 
@@ -219,4 +223,114 @@ describe('demo API (public showcase)', () => {
     );
     expect(types).toEqual(expect.arrayContaining(['PROPOSAL_ACCEPTED', 'BOOKING_PAID']));
   }, 30_000);
+
+  async function signedIn() {
+    const api = createDemoApi();
+    await call(api, 'POST', '/auth/otp/verify', {
+      phone: '11987654321',
+      code: DEMO_OTP,
+      name: 'Carla',
+      acceptTerms: true,
+    });
+    return api;
+  }
+  const here = { lat: -23.5614, lng: -46.6559 };
+
+  it('urgent call: price range, searching, then a nearby pro accepts and the booking starts paid', async () => {
+    const api = await signedIn();
+    const q = await call<UrgentQuoteDto>(api, 'POST', '/urgent/quote', {
+      categorySlug: 'borracheiro',
+      pickup: here,
+    });
+    expect(q.status).toBe(200);
+    expect(q.body.minCents).toBeLessThan(q.body.maxCents);
+    const tow = await call(api, 'POST', '/urgent/quote', { categorySlug: 'guincho', pickup: here });
+    expect(tow.status).toBe(400);
+
+    const created = await call<UrgentCallDto>(api, 'POST', '/urgent', {
+      categorySlug: 'borracheiro',
+      pickup: here,
+      pickupLabel: 'Av. Paulista, 1000',
+      method: 'PIX',
+    });
+    expect(created.body.status).toBe('SEARCHING');
+    expect(created.body.radiusKm).toBe(3);
+    const dup = await call(api, 'POST', '/urgent', {
+      categorySlug: 'borracheiro',
+      pickup: here,
+      pickupLabel: 'x',
+      method: 'PIX',
+    });
+    expect(dup.status).toBe(409);
+
+    clock += 10_000;
+    const after = await call<UrgentCallDto>(api, 'GET', `/urgent/${created.body.id}`);
+    expect(after.body.status).toBe('ASSIGNED');
+    const b = await call<BookingDto>(api, 'GET', `/bookings/${after.body.bookingId ?? ''}`);
+    expect(b.body.mode).toBe('URGENT');
+    expect(b.body.status).toBe('CONFIRMED');
+    expect(b.body.urgent?.pickupLabel).toBe('Av. Paulista, 1000');
+    expect(b.body.price.serviceCents).toBe(created.body.quote.estimateCents);
+  });
+
+  it('urgent call cancelled while searching costs nothing', async () => {
+    const api = await signedIn();
+    const c = await call<UrgentCallDto>(api, 'POST', '/urgent', {
+      categorySlug: 'chaveiro-auto',
+      pickup: here,
+      pickupLabel: 'Rua Augusta',
+      method: 'CARD',
+    });
+    const res = await call<UrgentCallDto>(api, 'POST', `/urgent/${c.body.id}/cancel`);
+    expect(res.body.status).toBe('CANCELLED');
+    clock += 20_000;
+    expect((await call<UrgentCallDto>(api, 'GET', `/urgent/${c.body.id}`)).body.status).toBe(
+      'CANCELLED',
+    );
+  });
+
+  it('pro goes online, receives a call and accepts it', async () => {
+    const api = await signedIn();
+    const p = await call<PresenceDto>(api, 'GET', '/pro/presence');
+    expect(p.body.urgentCategories).toContain('borracheiro');
+    expect((await call(api, 'PUT', '/pro/presence', { online: true })).status).toBe(400);
+    await call(api, 'PUT', '/pro/presence', { online: true, location: here });
+    expect((await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body).toHaveLength(
+      0,
+    );
+    clock += 7_000;
+    const offers = await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers');
+    expect(offers.body).toHaveLength(1);
+    const o = offers.body[0]!;
+    expect(o.professionalNetCents).toBeLessThan(o.estimateCents);
+    const acc = await call<{ bookingId: string }>(
+      api,
+      'POST',
+      `/pro/dispatch/offers/${o.id}/accept`,
+    );
+    expect(acc.status).toBe(200);
+    const b = await call<BookingDto>(api, 'GET', `/bookings/${acc.body.bookingId}`);
+    expect(b.body.viewerRole).toBe('PROFESSIONAL');
+    expect(b.body.allowedActions).toContain('EN_ROUTE');
+    // A second accept of the same call is refused.
+    expect((await call(api, 'POST', `/pro/dispatch/offers/${o.id}/accept`)).status).toBe(409);
+  });
+
+  it('an unanswered call expires after 30 s and a new one comes later', async () => {
+    const api = await signedIn();
+    await call(api, 'PUT', '/pro/presence', { online: true, location: here });
+    clock += 7_000;
+    expect((await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body).toHaveLength(
+      1,
+    );
+    clock += 31_000;
+    expect((await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body).toHaveLength(
+      0,
+    );
+    clock += 21_000;
+    await call(api, 'GET', '/pro/presence'); // any request advances the story
+    expect((await call<DispatchOfferDto[]>(api, 'GET', '/pro/dispatch/offers')).body).toHaveLength(
+      1,
+    );
+  });
 });

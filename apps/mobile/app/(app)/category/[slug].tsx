@@ -9,7 +9,6 @@ import { toCard, useProfessionalSearch, useSearchOrigin } from '@/features/searc
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   Badge,
-  Banner,
   Button,
   Chip,
   EmptyState,
@@ -34,7 +33,6 @@ export default function CategoryScreen() {
   const { data: categories = [] } = useCategories();
   const category = categories.find((c) => c.slug === slug);
   const [sort, setSort] = useState<SearchSort>('relevance');
-  const [ctaPressed, setCtaPressed] = useState(false);
   const { origin, approximate } = useSearchOrigin();
   const search = useProfessionalSearch({ origin, category: slug, sort });
   const pros = useMemo(() => search.data?.pages.flatMap((p) => p.items) ?? [], [search.data]);
@@ -151,17 +149,10 @@ export default function CategoryScreen() {
                 iconPosition={urgent ? 'leading' : 'trailing'}
                 onPress={() =>
                   urgent
-                    ? setCtaPressed(true)
+                    ? router.push({ pathname: '/urgent/new', params: { category: category.slug } })
                     : router.push({ pathname: '/request/new', params: { category: category.slug } })
                 }
               />
-              {ctaPressed ? (
-                <Banner
-                  tone="info"
-                  icon="Info"
-                  message="O chamado urgente com acompanhamento em tempo real chega na próxima atualização."
-                />
-              ) : null}
             </View>
 
             {origin ? (

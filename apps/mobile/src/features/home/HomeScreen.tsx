@@ -117,9 +117,7 @@ export function HomeScreen() {
               key={c.slug}
               accessibilityRole="button"
               accessibilityLabel={`${c.name} agora`}
-              onPress={() =>
-                router.push({ pathname: '/category/[slug]', params: { slug: c.slug } })
-              }
+              onPress={() => router.push({ pathname: '/urgent/new', params: { category: c.slug } })}
               style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',

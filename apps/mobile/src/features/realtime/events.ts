@@ -2,7 +2,12 @@ import { type QueryKey } from '@tanstack/react-query';
 
 /** Realtime events are hints only (ids + type); data is always re-read through REST. */
 export type RealtimeEventName =
-  'notification' | 'message' | 'booking.updated' | 'request.updated' | 'opportunity.new';
+  | 'notification'
+  | 'message'
+  | 'booking.updated'
+  | 'request.updated'
+  | 'opportunity.new'
+  | 'dispatch.offer';
 
 export const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'notification',
@@ -10,6 +15,7 @@ export const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'booking.updated',
   'request.updated',
   'opportunity.new',
+  'dispatch.offer',
 ];
 
 /** Which cached queries become stale for each server hint. Pure, so it is unit-tested. */
@@ -29,9 +35,20 @@ export function staleKeysFor(event: RealtimeEventName, payload: unknown): QueryK
     }
     case 'request.updated': {
       const r = id('requestId');
-      return [['requests'], ...(r ? [['requests', r]] : []), ['conversations']];
+      return [
+        ['requests'],
+        ...(r
+          ? [
+              ['requests', r],
+              ['urgent', r],
+            ]
+          : []),
+        ['conversations'],
+      ];
     }
     case 'opportunity.new':
       return [['opportunities']];
+    case 'dispatch.offer':
+      return [['dispatch-offers']];
   }
 }

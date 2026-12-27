@@ -30,6 +30,7 @@ function booking(over: Partial<BookingDto>): BookingDto {
     id: 'b1',
     status: 'PENDING_PAYMENT',
     mode: 'SCHEDULED',
+    urgent: null,
     category: { slug: 'jardinagem', name: 'Jardineiro', icon: 'Plant' },
     title: 'Corte de grama',
     scheduledStart: new Date(Date.now() + 3 * 86_400_000).toISOString(),

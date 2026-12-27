@@ -22,6 +22,15 @@ import {
   type ServicePackageDto,
   type ServiceRequestDto,
   formatSaoPaulo,
+  DISPATCH_WAVES_KM,
+  dispatchWave,
+  type DispatchOfferDto,
+  etaMinutes,
+  haversineM,
+  MIN_TRIP_M,
+  quoteUrgent,
+  requiresDestination,
+  type UrgentCallDto,
 } from '@ajeita/shared';
 import {
   DEMO_AVAILABILITY,
@@ -108,6 +117,19 @@ interface Booking {
   cancelledBy: BookingDto['cancelledBy'];
   createdAt: number;
   convId: string | null;
+  urgent?: { pickupLabel: string; destinationLabel: string | null; acceptedAt: number };
+}
+interface UrgentCall {
+  id: string;
+  slug: string;
+  pickupLabel: string;
+  destinationLabel: string | null;
+  quote: UrgentCallDto['quote'];
+  createdAt: number;
+  status: UrgentCallDto['status'];
+  bookingId: string | null;
+  pro: DemoPro | null;
+  acceptAt: number;
 }
 interface Opportunity {
   id: string;
@@ -148,6 +170,7 @@ export function createDemoApi() {
     categories: [
       { slug: 'marido-de-aluguel', yearsExperience: 8 },
       { slug: 'montagem-moveis', yearsExperience: 5 },
+      { slug: 'borracheiro', yearsExperience: 6 },
     ],
   };
   const t0 = now();
@@ -221,6 +244,7 @@ export function createDemoApi() {
   }
   function tick() {
     const t = now();
+    tickUrgent(t);
     for (const r of requests) {
       if (r.status !== 'OPEN') continue;
       for (const s of r.scheduled.filter(
@@ -427,13 +451,21 @@ export function createDemoApi() {
     return {
       id: b.id,
       status: b.status,
-      mode: 'SCHEDULED',
+      mode: b.urgent ? 'URGENT' : 'SCHEDULED',
       category: demoCategory(b.categorySlug),
       title: b.title,
       scheduledStart: b.scheduledStart,
       price,
       address,
       district: b.role === 'CLIENT' ? (a?.district ?? null) : 'Cerqueira César',
+      urgent: b.urgent
+        ? {
+            pickupLabel: b.urgent.pickupLabel,
+            destinationLabel: b.urgent.destinationLabel,
+            pickup: DEMO_CENTER,
+            destination: null,
+          }
+        : null,
       client: {
         firstName: b.role === 'CLIENT' ? (me?.name?.split(' ')[0] ?? 'Você') : b.clientFirstName,
       },
@@ -848,11 +880,13 @@ export function createDemoApi() {
           ? 0
           : calculateCancellationFee({
               actor: b.role,
-              mode: 'SCHEDULED',
+              mode: b.urgent ? 'URGENT' : 'SCHEDULED',
               priceCents: b.serviceCents,
               now: new Date(),
               scheduledStart: new Date(b.scheduledStart),
+              acceptedAt: b.urgent ? new Date(b.urgent.acceptedAt) : undefined,
               enRoute: b.status === 'EN_ROUTE',
+              urgentLateFeeCents: categoryOf(b.categorySlug)?.urgent?.lateCancelFeeCents,
             }).feeCents;
       b.cancelledBy = b.role;
       return move(b, 'CANCELLED', b.role);
@@ -981,6 +1015,287 @@ export function createDemoApi() {
   on('POST', '/pro/proposals/([^/]+)/withdraw', (m) => {
     const o = opportunities.find((x) => x.mine?.id === m[1]);
     if (o) o.mine = null;
+    return reply(204, null);
+  });
+
+  // ───── Urgent dispatch (PRODUCT §4.4) ─────
+  // Client: the nearest demo pro of the category accepts ~9 s after the call.
+  // Pro: going online brings a nearby call ~6 s later; unanswered calls expire after 30 s.
+  const calls: UrgentCall[] = [];
+  let presence = { online: false, since: 0 };
+  let offer: (DispatchOfferDto & { at: number }) | null = null;
+  let nextOfferAt = 0;
+  const urgentPricing = (slug: string) => {
+    const u = categoryOf(slug)?.urgent;
+    return u ? { baseCents: u.baseCents, perKmCents: u.perKmCents } : null;
+  };
+  const nearestPro = (slug: string, at: { lat: number; lng: number }) =>
+    DEMO_PROS.filter((p) => p.categories.some((c) => c.slug === slug)).sort(
+      (x, y) => distanceM(at, x.at) - distanceM(at, y.at),
+    )[0] ?? null;
+  const point = (v: unknown) => {
+    const o = (v ?? {}) as { lat?: unknown; lng?: unknown };
+    return typeof o.lat === 'number' && typeof o.lng === 'number'
+      ? { lat: o.lat, lng: o.lng }
+      : null;
+  };
+  function quoteFor(
+    slug: string,
+    pickup: { lat: number; lng: number },
+    dest: { lat: number; lng: number } | null,
+  ) {
+    const pricing = urgentPricing(slug);
+    if (!pricing) return null;
+    const pro = nearestPro(slug, pickup);
+    const approachM = pro ? distanceM(pickup, pro.at) : null;
+    const q = quoteUrgent(
+      pricing,
+      { tripM: dest ? haversineM(pickup, dest) : null, approachM },
+      new Date(),
+    );
+    const online = DEMO_PROS.filter(
+      (p) => p.categories.some((c) => c.slug === slug) && distanceM(pickup, p.at) <= 20_000,
+    ).length;
+    return {
+      ...q,
+      onlineNearby: online,
+      etaMin: approachM === null ? null : etaMinutes(approachM),
+    };
+  }
+  function callDto(c: UrgentCall): UrgentCallDto {
+    const wave = dispatchWave(now() - c.createdAt) ?? DISPATCH_WAVES_KM.length - 1;
+    return {
+      id: c.id,
+      status: c.status,
+      category: demoCategory(c.slug),
+      pickupLabel: c.pickupLabel,
+      destinationLabel: c.destinationLabel,
+      quote: c.quote,
+      wave,
+      radiusKm: DISPATCH_WAVES_KM[wave] ?? 20,
+      notifiedCount: 2 + wave * 3,
+      bookingId: c.bookingId,
+      searchEndsAt: iso(c.createdAt + DISPATCH_WAVES_KM.length * 30 * S),
+      createdAt: iso(c.createdAt),
+    };
+  }
+  function urgentBooking(
+    role: Booking['role'],
+    pro: DemoPro | null,
+    slug: string,
+    serviceCents: number,
+    at: number,
+    labels: { pickupLabel: string; destinationLabel: string | null },
+    clientFirstName = 'Rafael',
+  ): Booking {
+    const b: Booking = {
+      id: uid('bk'),
+      role,
+      pro,
+      clientFirstName,
+      categorySlug: slug,
+      title: 'Chamado urgente',
+      scheduledStart: iso(at),
+      serviceCents,
+      status: 'PENDING_PAYMENT',
+      events: [],
+      paidAt: role === 'CLIENT' ? at : null,
+      cancellationFeeCents: null,
+      cancelledBy: null,
+      createdAt: at,
+      convId: null,
+      urgent: { ...labels, acceptedAt: at },
+    };
+    addEvent(b, 'PENDING_PAYMENT', at);
+    addEvent(b, 'CONFIRMED', at);
+    bookings.push(b);
+    const conv = chat.ensure({
+      id: `conv-${b.id}`,
+      viewerRole: role,
+      counterpart: role === 'CLIENT' ? (pro?.name ?? 'Profissional') : clientFirstName,
+      title: b.title,
+      categoryIcon: demoCategory(slug).icon,
+      requestId: null,
+      bookingId: b.id,
+      unlocked: () => isPaid(b.id),
+      createdAt: at,
+    });
+    b.convId = conv.id;
+    chat.system(
+      conv,
+      'Chamado aceito. O pagamento já estava autorizado: contatos e local liberados.',
+      at,
+    );
+    return b;
+  }
+  function tickUrgent(t: number) {
+    for (const c of calls) {
+      if (c.status !== 'SEARCHING') continue;
+      if (c.pro && t >= c.acceptAt) {
+        c.status = 'ASSIGNED';
+        const b = urgentBooking('CLIENT', c.pro, c.slug, c.quote.estimateCents, c.acceptAt, {
+          pickupLabel: c.pickupLabel,
+          destinationLabel: c.destinationLabel,
+        });
+        c.bookingId = b.id;
+        chat.notify(
+          { type: 'URGENT_ASSIGNED', proName: c.pro.name, etaMin: 12 },
+          { screen: 'booking', id: b.id },
+          c.acceptAt,
+        );
+      } else if (dispatchWave(t - c.createdAt) === null) {
+        c.status = 'NO_PROFESSIONAL';
+        chat.notify(
+          { type: 'URGENT_NO_PROFESSIONAL', category: demoCategory(c.slug).name },
+          { screen: 'urgent', id: c.id },
+          t,
+        );
+      }
+    }
+    if (offer && t > Date.parse(offer.expiresAt)) {
+      offer = null;
+      nextOfferAt = t + 20 * S;
+    }
+    if (presence.online && !offer && nextOfferAt && t >= nextOfferAt) {
+      const estimateCents = 11000;
+      offer = {
+        id: uid('offer'),
+        requestId: uid('urg'),
+        category: demoCategory('borracheiro'),
+        note: 'Pneu dianteiro furado, estou no estacionamento do mercado.',
+        distanceKm: 1.8,
+        tripKm: null,
+        estimateCents,
+        professionalNetCents: priceFor('borracheiro', estimateCents).professionalNetCents,
+        expiresAt: iso(nextOfferAt + 30 * S),
+        createdAt: iso(nextOfferAt),
+        at: nextOfferAt,
+      };
+      chat.notify(
+        {
+          type: 'URGENT_OFFER',
+          category: 'Borracheiro',
+          distanceKm: 1.8,
+          netCents: offer.professionalNetCents,
+        },
+        { screen: 'agenda' },
+        nextOfferAt,
+      );
+      nextOfferAt = 0;
+    }
+  }
+
+  on('POST', '/urgent/quote', (_m, body) => {
+    const slug = str(body.categorySlug);
+    const pickup = point(body.pickup);
+    const dest = point(body.destination);
+    if (!pickup) return fail(400, 'VALIDATION_FAILED', 'Informe o local.');
+    if (requiresDestination(slug) && !dest)
+      return fail(400, 'DESTINATION_REQUIRED', 'Informe para onde levar o veículo.');
+    if (dest && haversineM(pickup, dest) < MIN_TRIP_M)
+      return fail(
+        400,
+        'DESTINATION_TOO_CLOSE',
+        'O destino é o mesmo lugar onde o veículo está. Escolha outro destino.',
+      );
+    const q = quoteFor(slug, pickup, dest);
+    return q
+      ? reply(200, q)
+      : fail(400, 'CATEGORY_NOT_URGENT', 'Este serviço não atende chamados urgentes.');
+  });
+  on('POST', '/urgent', (_m, body) => {
+    const slug = str(body.categorySlug);
+    const pickup = point(body.pickup);
+    const dest = requiresDestination(slug) ? point(body.destination) : null;
+    if (!pickup) return fail(400, 'VALIDATION_FAILED', 'Informe o local.');
+    const active = calls.find((c) => c.status === 'SEARCHING');
+    if (active)
+      return reply(409, {
+        error: {
+          code: 'URGENT_ALREADY_ACTIVE',
+          message: 'Você já tem um chamado em andamento.',
+          details: { id: active.id },
+        },
+      });
+    const q = quoteFor(slug, pickup, dest);
+    if (!q) return fail(400, 'CATEGORY_NOT_URGENT', 'Este serviço não atende chamados urgentes.');
+    const t = now();
+    const c: UrgentCall = {
+      id: uid('urg'),
+      slug,
+      pickupLabel: str(body.pickupLabel) || 'Minha localização atual',
+      destinationLabel: dest ? str(body.destinationLabel) || null : null,
+      quote: { estimateCents: q.estimateCents, minCents: q.minCents, maxCents: q.maxCents },
+      createdAt: t,
+      status: 'SEARCHING',
+      bookingId: null,
+      pro: nearestPro(slug, pickup),
+      acceptAt: t + 9 * S,
+    };
+    calls.push(c);
+    return reply(201, callDto(c) as unknown as Body);
+  });
+  on('GET', '/urgent/([^/]+)', (m) => {
+    const c = calls.find((x) => x.id === m[1]);
+    return c
+      ? reply(200, callDto(c) as unknown as Body)
+      : fail(404, 'URGENT_NOT_FOUND', 'Chamado não encontrado.');
+  });
+  on('POST', '/urgent/([^/]+)/cancel', (m) => {
+    const c = calls.find((x) => x.id === m[1]);
+    if (!c) return fail(404, 'URGENT_NOT_FOUND', 'Chamado não encontrado.');
+    if (c.status === 'SEARCHING') c.status = 'CANCELLED';
+    return reply(200, callDto(c) as unknown as Body);
+  });
+  const presenceDto = () => ({
+    online: presence.online,
+    lastLocationAt: presence.online ? iso(presence.since) : null,
+    urgentCategories: myPro.categories
+      .map((c) => c.slug)
+      .filter((slug) => categoryOf(slug)?.urgent !== undefined),
+  });
+  on('GET', '/pro/presence', () => reply(200, presenceDto()));
+  on('PUT', '/pro/presence', (_m, body) => {
+    const online = body.online === true;
+    if (online && !point(body.location))
+      return fail(400, 'VALIDATION_FAILED', 'Ative a localização para ficar online.');
+    if (online && !presence.online) nextOfferAt = now() + 6 * S;
+    if (!online) {
+      offer = null;
+      nextOfferAt = 0;
+    }
+    presence = { online, since: online ? now() : 0 };
+    return reply(200, presenceDto());
+  });
+  on('GET', '/pro/dispatch/offers', () => {
+    if (!offer) return reply(200, []);
+    const { at: _at, ...dto } = offer;
+    return reply(200, [dto]);
+  });
+  on('POST', '/pro/dispatch/offers/([^/]+)/accept', (m) => {
+    if (!offer || offer.id !== m[1])
+      return fail(409, 'DISPATCH_TAKEN', 'Outro profissional aceitou primeiro.');
+    const b = urgentBooking(
+      'PROFESSIONAL',
+      null,
+      'borracheiro',
+      offer.estimateCents,
+      now(),
+      {
+        pickupLabel: 'Estacionamento — Rua Augusta, 1500',
+        destinationLabel: null,
+      },
+      'Marina',
+    );
+    offer = null;
+    nextOfferAt = 0;
+    return reply(200, { bookingId: b.id });
+  });
+  on('POST', '/pro/dispatch/offers/([^/]+)/decline', (m) => {
+    if (offer?.id === m[1]) {
+      offer = null;
+      nextOfferAt = now() + 20 * S;
+    }
     return reply(204, null);
   });
 

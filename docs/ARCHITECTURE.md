@@ -76,9 +76,15 @@ Transições válidas definidas em `@ajeita/shared/booking-state` e verificadas 
 
 ### Despacho urgente
 
-Job BullMQ por pedido: ondas de raio crescente; consulta PostGIS de profissionais online
-(`ST_DWithin(last_location, ponto, raio)`), envio de oferta por WebSocket + push, lock otimista no aceite
-(`UPDATE ... WHERE status = 'SEARCHING'`) para garantir aceite único.
+Módulo `dispatch` (DEC-034). O chamado é um `service_request` com `mode = URGENT`; `OPEN` = procurando.
+Ondas de raio crescente (3 → 6 → 10 → 20 km, 30 s cada) com consulta PostGIS de profissionais online e com posição
+recente (`ST_DWithin(last_location, ponto, raio)`), gravadas em `dispatch_offers` (`ON CONFLICT DO NOTHING`) e
+avisadas por WebSocket (`dispatch.offer`) + notificação. As ondas avançam por um timer no processo e a cada leitura
+do chamado; com várias instâncias vira job BullMQ. Aceite único: `UPDATE service_requests SET status = 'BOOKED'
+WHERE status = 'OPEN'` na mesma transação que cria o agendamento (já pago, sandbox).
+
+Rotas: `POST /v1/urgent/quote`, `POST /v1/urgent`, `GET /v1/urgent/:id`, `POST /v1/urgent/:id/cancel`;
+profissional: `GET|PUT /v1/pro/presence`, `GET /v1/pro/dispatch/offers`, `POST /v1/pro/dispatch/offers/:id/accept|decline`.
 
 ## 5. Geolocalização
 

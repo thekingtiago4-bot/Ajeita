@@ -72,6 +72,13 @@ Cliente escolhe pacote + horário livre da agenda do profissional → paga → `
 6. Preço final ≤ teto informado (+10% só com aceite explícito do cliente no app).
 7. Sem aceite após última onda → aviso, sem cobrança.
 
+Estado na Sprint 6B (2026-12-27): itens 1–4 e 7 prontos. Local = localização atual ou endereço salvo; destino do
+guincho escolhido entre os endereços salvos (busca livre de endereço e ajuste no mapa ficam para depois) e precisa
+estar a pelo menos 300 m do veículo. Cancelar enquanto procura é grátis; depois do aceite vale a regra do urgente
+(grátis até 2 min, depois a taxa fixa da categoria). Profissional fica online por um botão na Agenda; a posição é
+enviada a cada minuto só enquanto online. Itens 5 (mapa ao vivo, ligação mascarada) e 6 (ajuste de preço final)
+são a próxima etapa.
+
 ### 4.5 Cadastro do profissional
 
 1. Dados: nome, CPF (ou CNPJ/MEI), data de nascimento, foto de perfil.

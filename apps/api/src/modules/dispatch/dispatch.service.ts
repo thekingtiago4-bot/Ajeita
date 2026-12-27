@@ -17,6 +17,7 @@ import {
   DISPATCH_WAVES_KM,
   etaMinutes,
   haversineM,
+  MIN_TRIP_M,
   type presenceSchema,
   type PresenceDto,
   PRESENCE_FRESH_MS,
@@ -134,6 +135,12 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       requiresDestination(c.slug) && input.destination
         ? haversineM(input.pickup, input.destination)
         : null;
+    if (tripM !== null && tripM < MIN_TRIP_M)
+      throw new AppError(
+        'DESTINATION_TOO_CLOSE',
+        'O destino é o mesmo lugar onde o veículo está. Escolha outro destino.',
+        HttpStatus.BAD_REQUEST,
+      );
     const q = quoteUrgent(
       { baseCents: c.urgentBaseCents, perKmCents: c.urgentPerKmCents },
       { tripM, approachM },
@@ -186,7 +193,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO service_requests (id, client_id, category_id, mode, title, description, answers, location,
           status, max_proposals, expires_at, updated_at)
-        VALUES (gen_random_uuid(), ${clientId}::uuid, ${c.id}::uuid, 'URGENT', ${c.name}, ${input.note ?? ''},
+        VALUES (gen_random_uuid(), ${clientId}::uuid, ${c.id}::uuid, 'URGENT', 'Chamado urgente', ${input.note ?? ''},
           ${JSON.stringify(answers)}::jsonb, ST_SetSRID(ST_MakePoint(${input.pickup.lng}, ${input.pickup.lat}), 4326)::geography,
           'OPEN', 1, ${dispatchDeadline(now)}, now())
         RETURNING id`;

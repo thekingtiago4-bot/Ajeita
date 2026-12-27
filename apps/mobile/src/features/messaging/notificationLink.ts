@@ -12,5 +12,9 @@ export function hrefFor(link: NotificationLink): Href {
       return { pathname: '/opportunity/[id]', params: { id: link.id } };
     case 'conversation':
       return { pathname: '/conversation/[id]', params: { id: link.id } };
+    case 'urgent':
+      return { pathname: '/urgent/[id]', params: { id: link.id } };
+    case 'agenda':
+      return '/agenda';
   }
 }

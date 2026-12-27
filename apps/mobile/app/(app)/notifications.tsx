@@ -27,6 +27,9 @@ const ICONS: Record<NotificationDto['type'], IconProps['name']> = {
   BOOKING_COMPLETED: 'HandCoins',
   BOOKING_CANCELLED: 'Warning',
   MESSAGE_RECEIVED: 'ChatCircle',
+  URGENT_OFFER: 'Lightning',
+  URGENT_ASSIGNED: 'Truck',
+  URGENT_NO_PROFESSIONAL: 'Warning',
 };
 
 export default function NotificationsScreen() {

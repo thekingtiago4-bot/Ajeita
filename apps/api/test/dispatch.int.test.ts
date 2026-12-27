@@ -169,6 +169,12 @@ describe('urgent dispatch (integration)', () => {
       .send({ categorySlug: 'guincho', pickup: here, destination: northOf(here, 10) })
       .expect(200);
     expect((res.body as { pricedKm: number }).pricedKm).toBeCloseTo(13, 0);
+    const same = await api()
+      .post('/v1/urgent/quote')
+      .set('Authorization', c.auth)
+      .send({ categorySlug: 'guincho', pickup: here, destination: northOf(here, 0.1) })
+      .expect(400);
+    expect(errorOf(same).code).toBe('DESTINATION_TOO_CLOSE');
   });
 
   it('rejects scheduled-only categories', async () => {
