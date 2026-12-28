@@ -8,7 +8,8 @@ export type RealtimeEventName =
   | 'request.updated'
   | 'opportunity.new'
   | 'dispatch.offer'
-  | 'booking.location';
+  | 'booking.location'
+  | 'recurring.updated';
 
 export const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'notification',
@@ -18,6 +19,7 @@ export const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'opportunity.new',
   'dispatch.offer',
   'booking.location',
+  'recurring.updated',
 ];
 
 /** Which cached queries become stale for each server hint. Pure, so it is unit-tested. */
@@ -55,6 +57,10 @@ export function staleKeysFor(event: RealtimeEventName, payload: unknown): QueryK
     case 'booking.location': {
       const b = id('bookingId');
       return b ? [['tracking', b]] : [];
+    }
+    case 'recurring.updated': {
+      const r = id('planId');
+      return [['recurring-list'], ...(r ? [['recurring', r]] : [])];
     }
   }
 }

@@ -237,6 +237,8 @@ function urgentBooking(
     district: null,
     client: { firstName: 'Carla' },
     professional: { id: 'p1', displayName: 'Caio Barros', avatarUrl: null, verified: true },
+    recurring: null,
+    canMakeRecurring: false,
     viewerRole: 'CLIENT',
     allowedActions: ['CANCEL'],
     cancellationFeeCents: null,

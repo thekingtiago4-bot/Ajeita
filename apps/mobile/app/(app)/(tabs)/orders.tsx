@@ -8,6 +8,7 @@ import { useBookings, useMyRequests } from '@/features/orders/useOrders';
 import { useRefetchOnFocus } from '@/lib/useRefetchOnFocus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { OrderCard } from '@/features/orders/OrderCard';
+import { PlansSection } from '@/features/recurring/PlansSection';
 import { EmptyState, ErrorState, Skeleton, Text } from '@/ui';
 
 const ACTIVE = [
@@ -73,6 +74,7 @@ export default function OrdersTab() {
           />
         ) : (
           <>
+            <PlansSection as="client" />
             {active.length > 0 ? (
               <Group title="Agendados">
                 {active.map((b) => {

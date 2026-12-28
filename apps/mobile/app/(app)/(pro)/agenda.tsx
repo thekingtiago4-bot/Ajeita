@@ -9,6 +9,7 @@ import { OrderCard } from '@/features/orders/OrderCard';
 import { useBookings } from '@/features/orders/useOrders';
 import { summarizeAvailability } from '@/features/pro/availabilitySummary';
 import { useAvailability } from '@/features/pro/usePro';
+import { PlansSection } from '@/features/recurring/PlansSection';
 import { UrgentPanel } from '@/features/urgent/UrgentPanel';
 import { useRefetchOnFocus } from '@/lib/useRefetchOnFocus';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -63,6 +64,7 @@ export default function AgendaTab() {
             onPress={() => router.push('/work/availability')}
           />
         </Card>
+        <PlansSection as="pro" />
         <View style={{ gap: t.space[3] }}>
           <Text variant="overline" tone="secondary">
             Próximos serviços

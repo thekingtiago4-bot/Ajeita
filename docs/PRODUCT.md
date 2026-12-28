@@ -227,3 +227,4 @@ Prevenção e resposta:
 - Cobrança de cada ocorrência no cartão salvo ou Pix enviado 48 h antes (Sprint 8).
 - Se o profissional não puder atender uma data, o app sugere substitutos avaliados só para aquela data, sem desfazer o plano.
 - Profissional vê os planos ativos na agenda e pode recusar novas ocorrências com aviso mínimo de 7 dias.
+- **Implementado (2026-12-28, DEC-036):** cartão "Repetir este serviço" no agendamento concluído (frequência + próximas datas), tela do plano com próximas datas e estados (agendado, pulado, profissional não pode, horário ocupado), pular, pausar/retomar, encerrar; "Seus planos" na aba Pedidos e "Clientes fixos" na Agenda. Mensal = mesma semana do mês (ex.: 1ª terça). Pendente: cobrança automática 48 h antes (Sprint 8) e convite automático de substituto (hoje: atalho para a categoria).

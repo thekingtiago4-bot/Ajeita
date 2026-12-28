@@ -29,6 +29,19 @@ import {
   haversineM,
   MIN_TRIP_M,
   classifyFinalPrice,
+  canClientSkip,
+  canProDecline,
+  isOccurrence,
+  MIN_LEAD_TIME_MS,
+  occurrencesBetween,
+  RECURRING_FREQUENCIES,
+  RECURRING_HORIZON_DAYS,
+  RECURRING_PREVIEW_COUNT,
+  recurrenceLabel,
+  recurringActionsFor,
+  type RecurringFrequency,
+  type RecurringPlanDto,
+  type RecurringPlanStatus,
   TRACKING_STATUSES,
   quoteUrgent,
   requiresDestination,
@@ -119,6 +132,8 @@ interface Booking {
   cancelledBy: BookingDto['cancelledBy'];
   createdAt: number;
   convId: string | null;
+  /** Occurrence of a recurring plan (DEC-036). */
+  planId?: string;
   urgent?: {
     pickupLabel: string;
     destinationLabel: string | null;
@@ -160,6 +175,23 @@ interface Opportunity {
   mine: (Proposal & { acceptAt: number }) | null;
 }
 
+interface DemoPlan {
+  id: string;
+  role: 'CLIENT' | 'PROFESSIONAL';
+  sourceBookingId: string;
+  pro: DemoPro | null;
+  clientFirstName: string;
+  slug: string;
+  title: string;
+  frequency: RecurringFrequency;
+  anchor: Date;
+  serviceCents: number;
+  status: RecurringPlanStatus;
+  /** start ms → who took the date out (CLIENT skip, PROFESSIONAL decline). */
+  skips: Map<number, 'CLIENT' | 'PROFESSIONAL'>;
+  createdAt: number;
+}
+
 export function createDemoApi() {
   const now = () => Date.now();
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -167,6 +199,30 @@ export function createDemoApi() {
   const addresses: Array<AddressDto> = [];
   const requests: Request[] = [];
   const bookings: Booking[] = [];
+  const plans: DemoPlan[] = [
+    // Pro story: a fixed client who already turned a job into a weekly plan (Thursdays 14h).
+    {
+      id: 'plan-demo-pro',
+      role: 'PROFESSIONAL',
+      sourceBookingId: 'bk-demo-plan-source',
+      pro: null,
+      clientFirstName: 'Marina',
+      slug: 'marido-de-aluguel',
+      title: 'Pequenos reparos da semana',
+      frequency: 'WEEKLY',
+      anchor: (() => {
+        let d = new Date(Date.now() - 10 * 86_400_000);
+        while (new Date(d.getTime() - 3 * 3_600_000).getUTCDay() !== 4)
+          d = new Date(d.getTime() + 86_400_000);
+        d.setUTCHours(17, 0, 0, 0); // 14h in São Paulo
+        return d;
+      })(),
+      serviceCents: 12000,
+      status: 'ACTIVE',
+      skips: new Map(),
+      createdAt: Date.now() - 10 * 86_400_000,
+    },
+  ];
   let availability: AvailabilitySlotDto[] = DEMO_AVAILABILITY.slice();
   let packages: ServicePackageDto[] = [
     {
@@ -563,6 +619,22 @@ export function createDemoApi() {
         avatarUrl: null,
         verified: true,
       },
+      recurring: (() => {
+        const p = plans.find((x) => x.id === b.planId);
+        return p
+          ? { planId: p.id, label: recurrenceLabel({ frequency: p.frequency, anchor: p.anchor }) }
+          : null;
+      })(),
+      canMakeRecurring:
+        b.role === 'CLIENT' &&
+        b.status === 'COMPLETED' &&
+        !b.urgent &&
+        !b.planId &&
+        !plans.some(
+          (p) =>
+            p.sourceBookingId === b.id ||
+            (p.status !== 'CANCELLED' && p.pro?.id === b.pro?.id && p.slug === b.categorySlug),
+        ),
       viewerRole: b.role,
       allowedActions: actionsFor(b),
       cancellationFeeCents: b.cancellationFeeCents,
@@ -1071,6 +1143,282 @@ export function createDemoApi() {
             }).feeCents;
       b.cancelledBy = b.role;
       return move(b, 'CANCELLED', b.role);
+    }),
+  );
+
+  // ───── Recurring plans (DEC-036): same rules as the API, dates generated on read ─────
+
+  const planBooking = (p: DemoPlan, start: Date): Booking => {
+    const b: Booking = {
+      id: uid('bk'),
+      role: p.role,
+      pro: p.pro,
+      clientFirstName: p.clientFirstName,
+      categorySlug: p.slug,
+      title: p.title,
+      scheduledStart: start.toISOString(),
+      serviceCents: p.serviceCents,
+      status: 'PENDING_PAYMENT',
+      events: [],
+      paidAt: null,
+      cancellationFeeCents: null,
+      cancelledBy: null,
+      createdAt: now(),
+      convId: null,
+      planId: p.id,
+    };
+    addEvent(b, 'PENDING_PAYMENT', now());
+    bookings.push(b);
+    return b;
+  };
+  const generatePlan = (p: DemoPlan) => {
+    if (p.status !== 'ACTIVE') return;
+    const t = now();
+    const dates = occurrencesBetween(
+      { frequency: p.frequency, anchor: p.anchor },
+      new Date(t + MIN_LEAD_TIME_MS),
+      new Date(t + RECURRING_HORIZON_DAYS * 86_400_000),
+    );
+    for (const d of dates) {
+      if (p.skips.has(d.getTime())) continue;
+      if (bookings.some((b) => b.planId === p.id && b.scheduledStart === d.toISOString())) continue;
+      const b = planBooking(p, d);
+      if (p.role === 'CLIENT')
+        chat.notify(
+          {
+            type: 'RECURRING_OCCURRENCE_CREATED',
+            title: p.title,
+            when: formatSaoPaulo(b.scheduledStart),
+          },
+          { screen: 'booking', id: b.id },
+          t,
+        );
+    }
+  };
+  const planDto = (p: DemoPlan): RecurringPlanDto => {
+    generatePlan(p);
+    const t = new Date(now());
+    const rule = { frequency: p.frequency, anchor: p.anchor };
+    const mine = bookings.filter((b) => b.planId === p.id);
+    const active = p.status === 'ACTIVE';
+    const open: BookingStatus[] = ['PENDING_PAYMENT', 'CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'];
+    const starts = active
+      ? occurrencesBetween(
+          rule,
+          t,
+          new Date(t.getTime() + (p.frequency === 'MONTHLY' ? 200 : 90) * 86_400_000),
+          RECURRING_PREVIEW_COUNT,
+        )
+      : mine
+          .filter((b) => open.includes(b.status) && Date.parse(b.scheduledStart) > t.getTime())
+          .map((b) => new Date(b.scheduledStart));
+    const price = priceFor(p.slug, p.serviceCents);
+    return {
+      id: p.id,
+      status: p.status,
+      frequency: p.frequency,
+      label: recurrenceLabel(rule),
+      title: p.title,
+      category: demoCategory(p.slug),
+      price: { serviceCents: price.serviceCents, totalCents: price.totalCents },
+      addressLabel:
+        p.role === 'CLIENT'
+          ? (() => {
+              const a = addresses.find((x) => x.isDefault);
+              return a ? `${a.street}, ${a.number}` : null;
+            })()
+          : null,
+      district:
+        p.role === 'CLIENT' ? (addresses.find((x) => x.isDefault)?.district ?? null) : 'Pinheiros',
+      professional: {
+        id: p.pro?.id ?? 'me',
+        displayName: p.pro?.name ?? myPro.displayName,
+        avatarUrl: null,
+      },
+      client: {
+        firstName: p.role === 'CLIENT' ? (me?.name?.split(' ')[0] ?? 'Você') : p.clientFirstName,
+      },
+      viewerRole: p.role,
+      sourceBookingId: p.sourceBookingId,
+      createdAt: iso(p.createdAt),
+      upcoming: starts.map((start) => {
+        const skip = p.skips.get(start.getTime());
+        const b = mine.find((x) => x.scheduledStart === start.toISOString()) ?? null;
+        const state = skip
+          ? skip === 'CLIENT'
+            ? 'SKIPPED'
+            : 'DECLINED'
+          : b
+            ? 'BOOKED'
+            : 'PLANNED';
+        const isOpen =
+          state === 'PLANNED' || (state === 'BOOKED' && b !== null && open.includes(b.status));
+        return {
+          start: start.toISOString(),
+          state,
+          bookingId: b?.id ?? null,
+          bookingStatus: b?.status ?? null,
+          canSkip:
+            p.role === 'CLIENT' && active && isOpen && canClientSkip(start, b?.status ?? null, t),
+          canDecline:
+            p.role === 'PROFESSIONAL' &&
+            p.status !== 'CANCELLED' &&
+            isOpen &&
+            canProDecline(start, b?.status ?? null, t),
+        };
+      }),
+      allowedActions: recurringActionsFor(p.status, p.role),
+    };
+  };
+  const withPlan = (id: string | undefined, fn: (p: DemoPlan) => Res) => {
+    const p = plans.find((x) => x.id === id);
+    return p ? fn(p) : fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+  };
+  const dropUnpaid = (p: DemoPlan) => {
+    for (const b of bookings)
+      if (
+        b.planId === p.id &&
+        b.status === 'PENDING_PAYMENT' &&
+        Date.parse(b.scheduledStart) > now()
+      ) {
+        b.cancellationFeeCents = 0;
+        b.cancelledBy = 'CLIENT';
+        addEvent(b, 'CANCELLED', now());
+        b.planId = undefined;
+      }
+  };
+  const planReply = (p: DemoPlan) => reply(200, planDto(p) as unknown as Body);
+
+  on('POST', '/recurring-plans', (_m, body) => {
+    const b = bookings.find((x) => x.id === body.bookingId);
+    if (!b || b.role !== 'CLIENT')
+      return fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
+    if (!bookingDto(b).canMakeRecurring)
+      return fail(
+        409,
+        'PLAN_ALREADY_EXISTS',
+        'Você já tem um plano com este profissional para este serviço.',
+      );
+    const frequency = RECURRING_FREQUENCIES.find((f) => f === body.frequency);
+    if (!frequency) return fail(400, 'VALIDATION_FAILED', 'Escolha a frequência.');
+    const p: DemoPlan = {
+      id: uid('plan'),
+      role: 'CLIENT',
+      sourceBookingId: b.id,
+      pro: b.pro,
+      clientFirstName: '',
+      slug: b.categorySlug,
+      title: b.title,
+      frequency,
+      anchor: new Date(b.scheduledStart),
+      serviceCents: b.serviceCents,
+      status: 'ACTIVE',
+      skips: new Map(),
+      createdAt: now(),
+    };
+    plans.unshift(p);
+    return reply(201, planDto(p) as unknown as Body);
+  });
+  on('GET', '/recurring-plans', (_m, _b, q) => {
+    const role = q.get('as') === 'pro' ? 'PROFESSIONAL' : 'CLIENT';
+    return reply(200, plans.filter((p) => p.role === role).map(planDto));
+  });
+  on('GET', '/recurring-plans/([^/]+)', (m) => withPlan(m[1], planReply));
+  on('POST', '/recurring-plans/([^/]+)/pause', (m) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'CLIENT') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      if (p.status !== 'ACTIVE') return fail(409, 'PLAN_NOT_ACTIVE', 'Este plano não está ativo.');
+      p.status = 'PAUSED';
+      dropUnpaid(p);
+      return planReply(p);
+    }),
+  );
+  on('POST', '/recurring-plans/([^/]+)/resume', (m) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'CLIENT') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      if (p.status !== 'PAUSED')
+        return fail(409, 'PLAN_NOT_PAUSED', 'Este plano não está pausado.');
+      p.status = 'ACTIVE';
+      return planReply(p);
+    }),
+  );
+  on('POST', '/recurring-plans/([^/]+)/cancel', (m) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'CLIENT') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      if (p.status === 'CANCELLED')
+        return fail(409, 'PLAN_NOT_ACTIVE', 'Este plano não está ativo.');
+      p.status = 'CANCELLED';
+      dropUnpaid(p);
+      return planReply(p);
+    }),
+  );
+  const occurrenceOf = (p: DemoPlan, body: Body) => {
+    const start = new Date(str(body.start));
+    return start.getTime() > now() &&
+      isOccurrence({ frequency: p.frequency, anchor: p.anchor }, start)
+      ? start
+      : null;
+  };
+  on('POST', '/recurring-plans/([^/]+)/skip', (m, body) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'CLIENT') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      const start = occurrenceOf(p, body);
+      if (!start) return fail(400, 'NOT_AN_OCCURRENCE', 'Esta data não faz parte do plano.');
+      const b = bookings.find((x) => x.planId === p.id && x.scheduledStart === start.toISOString());
+      if (b && b.status !== 'PENDING_PAYMENT' && b.status !== 'CANCELLED')
+        return fail(
+          409,
+          'OCCURRENCE_ALREADY_PAID',
+          'Esta data já foi paga. Para desistir, cancele pelo agendamento.',
+        );
+      if (b?.status === 'PENDING_PAYMENT') {
+        b.cancellationFeeCents = 0;
+        b.cancelledBy = 'CLIENT';
+        addEvent(b, 'CANCELLED', now());
+      }
+      p.skips.set(start.getTime(), 'CLIENT');
+      return planReply(p);
+    }),
+  );
+  on('POST', '/recurring-plans/([^/]+)/decline', (m, body) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'PROFESSIONAL') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      const start = occurrenceOf(p, body);
+      if (!start) return fail(400, 'NOT_AN_OCCURRENCE', 'Esta data não faz parte do plano.');
+      const b = bookings.find((x) => x.planId === p.id && x.scheduledStart === start.toISOString());
+      const status = b && b.status !== 'CANCELLED' ? b.status : null;
+      if (!canProDecline(start, status, new Date(now())))
+        return fail(
+          409,
+          'DECLINE_TOO_LATE',
+          'Recuse com pelo menos 7 dias de antecedência. Para depois disso, fale com o cliente pelo chat.',
+        );
+      if (b && status) {
+        b.cancellationFeeCents = 0;
+        b.cancelledBy = 'PROFESSIONAL';
+        addEvent(b, 'CANCELLED', now());
+      }
+      p.skips.set(start.getTime(), 'PROFESSIONAL');
+      return planReply(p);
+    }),
+  );
+  on('POST', '/recurring-plans/([^/]+)/end', (m) =>
+    withPlan(m[1], (p) => {
+      if (p.role !== 'PROFESSIONAL') return fail(404, 'PLAN_NOT_FOUND', 'Plano não encontrado.');
+      if (p.status === 'CANCELLED')
+        return fail(409, 'PLAN_NOT_ACTIVE', 'Este plano não está ativo.');
+      p.status = 'CANCELLED';
+      for (const b of bookings)
+        if (
+          b.planId === p.id &&
+          (b.status === 'PENDING_PAYMENT' || b.status === 'CONFIRMED') &&
+          canProDecline(new Date(b.scheduledStart), b.status, new Date(now()))
+        ) {
+          b.cancellationFeeCents = 0;
+          b.cancelledBy = 'PROFESSIONAL';
+          addEvent(b, 'CANCELLED', now());
+        }
+      return planReply(p);
     }),
   );
 

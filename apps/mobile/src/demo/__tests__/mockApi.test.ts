@@ -9,6 +9,7 @@ import {
   type ServiceRequestDto,
   type DispatchOfferDto,
   type PresenceDto,
+  type RecurringPlanDto,
   type TrackingDto,
   type UrgentCallDto,
   type UrgentQuoteDto,
@@ -407,5 +408,98 @@ describe('demo API (public showcase)', () => {
       (await call(api, 'POST', `/bookings/${bookingId}/status`, { to: 'AWAITING_CONFIRMATION' }))
         .status,
     ).toBe(200);
+  });
+
+  it('recurring plan, client story: a confirmed job becomes a weekly plan; skip, pause and resume', async () => {
+    const api = await signedIn();
+    const req = await call<ServiceRequestDto>(api, 'POST', '/requests', {
+      categorySlug: 'jardinagem',
+      title: 'Grama',
+      description: 'Cortar a grama do quintal.',
+      addressId: 'addr-1',
+      preferredStart: new Date(clock + 86_400_000).toISOString(),
+      preferredEnd: new Date(clock + 3 * 86_400_000).toISOString(),
+    });
+    clock += 20_000;
+    const props = (await call<ServiceRequestDto>(api, 'GET', `/requests/${req.body.id}`)).body;
+    const { bookingId } = (
+      await call<{ bookingId: string }>(api, 'POST', `/proposals/${props.proposals[0]!.id}/accept`)
+    ).body;
+    await call(api, 'POST', `/bookings/${bookingId}/pay`, { method: 'PIX' });
+    clock += 30_000;
+    let done = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/confirm`)).body;
+    expect(done.canMakeRecurring).toBe(true);
+
+    const plan = (
+      await call<RecurringPlanDto>(api, 'POST', '/recurring-plans', {
+        bookingId,
+        frequency: 'WEEKLY',
+      })
+    ).body;
+    expect(plan.label).toMatch(/^Toda semana · /);
+    expect(plan.allowedActions).toEqual(['PAUSE', 'CANCEL']);
+    const first = plan.upcoming[0]!;
+    expect(new Date(first.start).getTime()).toBe(
+      new Date(done.scheduledStart!).getTime() + 7 * 86_400_000,
+    );
+    expect(first.state).toBe('BOOKED');
+    done = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(done.canMakeRecurring).toBe(false);
+    const occ = (await call<BookingDto>(api, 'GET', `/bookings/${first.bookingId!}`)).body;
+    expect(occ.recurring?.planId).toBe(plan.id);
+    expect(occ.status).toBe('PENDING_PAYMENT');
+
+    const skipped = (
+      await call<RecurringPlanDto>(api, 'POST', `/recurring-plans/${plan.id}/skip`, {
+        start: first.start,
+      })
+    ).body;
+    expect(skipped.upcoming[0]!.state).toBe('SKIPPED');
+    expect((await call<BookingDto>(api, 'GET', `/bookings/${first.bookingId!}`)).body.status).toBe(
+      'CANCELLED',
+    );
+    expect(
+      (
+        await call(api, 'POST', `/recurring-plans/${plan.id}/skip`, {
+          start: new Date(clock + 3_600_000).toISOString(),
+        })
+      ).status,
+    ).toBe(400);
+
+    const paused = (await call<RecurringPlanDto>(api, 'POST', `/recurring-plans/${plan.id}/pause`))
+      .body;
+    expect(paused.allowedActions).toEqual(['RESUME', 'CANCEL']);
+    const resumed = (
+      await call<RecurringPlanDto>(api, 'POST', `/recurring-plans/${plan.id}/resume`)
+    ).body;
+    expect(resumed.status).toBe('ACTIVE');
+    expect((await call<RecurringPlanDto[]>(api, 'GET', '/recurring-plans')).body).toHaveLength(1);
+    expect(
+      (await call(api, 'POST', '/recurring-plans', { bookingId, frequency: 'MONTHLY' })).status,
+    ).toBe(409);
+  });
+
+  it('recurring plan, professional story: a fixed client; declining needs 7 days of notice', async () => {
+    const api = await signedIn();
+    const list = (await call<RecurringPlanDto[]>(api, 'GET', '/recurring-plans?as=pro')).body;
+    expect(list).toHaveLength(1);
+    const plan = list[0]!;
+    expect(plan.client.firstName).toBe('Marina');
+    expect(plan.allowedActions).toEqual(['END']);
+    const soon = plan.upcoming.find((o) => !o.canDecline)!;
+    expect(
+      (await call(api, 'POST', `/recurring-plans/${plan.id}/decline`, { start: soon.start }))
+        .status,
+    ).toBe(409);
+    const later = plan.upcoming.find((o) => o.canDecline)!;
+    const after = (
+      await call<RecurringPlanDto>(api, 'POST', `/recurring-plans/${plan.id}/decline`, {
+        start: later.start,
+      })
+    ).body;
+    expect(after.upcoming.find((o) => o.start === later.start)!.state).toBe('DECLINED');
+    const ended = (await call<RecurringPlanDto>(api, 'POST', `/recurring-plans/${plan.id}/end`))
+      .body;
+    expect(ended.status).toBe('CANCELLED');
   });
 });

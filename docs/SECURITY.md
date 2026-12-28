@@ -89,6 +89,13 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Acompanhamento ao vivo (DEC-035): posição do profissional só é enviada a caminho (`CONFIRMED`/`EN_ROUTE`), só o cliente daquele agendamento a vê (outros → 404, testado), some após 2 min sem atualização e é **apagada** do agendamento ao iniciar o serviço. Limite de 30 envios/min. Abrir o mapa usa o app do aparelho: nenhuma coordenada vai para provedor de mapas pelo nosso servidor.
 - Preço final: só o profissional define, uma vez, durante o serviço; acima do teto exige motivo e aprovação do cliente; resposta por compare-and-set (duas respostas simultâneas → uma vale, testado). Teto + 10 % no máximo — limite também na regra pura (`classifyFinalPrice`) e CHECK no banco.
 
+### Sprint 6C — plano recorrente
+
+- Plano só existe entre o cliente e o profissional de um agendamento **concluído** do próprio cliente; plano, datas e ações de outra pessoa → 404 (IDOR testado para cliente e profissional).
+- Cada lado só tem as ações do seu papel (cliente: pular/pausar/retomar/encerrar; profissional: recusar data/encerrar) — testado.
+- Profissional vê só bairro e primeiro nome do cliente no plano; endereço completo continua só no agendamento pago.
+- Geração idempotente sob concorrência (lock por plano + índice único), testada com leituras simultâneas; nada é cobrado automaticamente (DEC-036).
+
 ### Dependências com alerta (revisado em 2026-12-27)
 
 - `mysql2` (via Prisma CLI, GHSA-f763-mv98-7rv9, alta): só afeta MySQL — usamos PostgreSQL. Forçado 3.27.0 por override.

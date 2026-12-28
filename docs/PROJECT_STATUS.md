@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (partes 1 e 2) e 7 concluídas._
+_Atualizado em 2026-12-28. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C parte 1 (plano recorrente) e 7 concluídas._
 
 ## Resumo
 
@@ -10,7 +10,8 @@ _Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (partes 1 e 2) e 7 concluídas.
 | 6A — pedidos, propostas e agendamentos   | ✅ concluída    |
 | 6B — chamado urgente (despacho em ondas) | ✅ partes 1 e 2 |
 | 7 — chat, notificações e tempo real      | ✅ concluída    |
-| 6C — vários dias + recorrência           | ⏭️ próxima      |
+| 6C — recorrência (parte 1)               | ✅ concluída    |
+| 6C — vários dias (parte 2)               | ⏭️ próxima      |
 
 ## Funcionalidades concluídas
 
@@ -75,9 +76,19 @@ _Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (partes 1 e 2) e 7 concluídas.
 
 **Sprint 6B (parte 2 — acompanhamento e preço final, 2026-12-27, DEC-035):** com o profissional a caminho, o cliente vê "Caio está a 2,6 km · chega em cerca de 13 min", barra de progresso, "atualizado agora" e o botão "Ver no mapa" (abre o app de mapas do celular; sem mapa embutido até haver chave de provedor autorizada). O profissional vê "Marina acompanha sua chegada" e "Abrir rota no mapa"; o app envia a posição a cada 10 s só nessa fase e para ao iniciar o serviço (a posição é apagada). Durante o serviço o profissional informa o valor final: até o máximo combinado aplica na hora (estorno da diferença); até +10 % pede motivo e a aprovação do cliente, que vê um cartão "Aprovação necessária" com Aprovar/Recusar (recusa → vale o máximo); acima disso é bloqueado. Finalizar fica travado enquanto o cliente não responde. Demonstração do Pages com as duas histórias (cliente: aproximação de ~36 s e pedido de aprovação; profissional: o cliente fictício aprova em 5 s). Telas: `docs/screens/urgent/07…12`.
 
+**Sprint 6C (parte 1 — plano recorrente, 2026-12-28, DEC-036):** no agendamento concluído aparece "Repetir este serviço" com Toda semana / A cada 15 dias / Todo mês e as próximas 3 datas; "Criar plano" abre a tela do plano (frequência em texto — "A cada 15 dias · terça-feira às 11h" —, profissional, valor por visita, próximas datas com estado: aguardando pagamento, será agendado, você pulou, profissional não pode, horário ocupado). Cliente pula uma data (só sem pagamento), pausa, retoma e encerra sem multa; cada data é um agendamento normal com o atalho "Parte do seu plano". Profissional vê "Clientes fixos" na Agenda, recusa uma data com ≥ 7 dias ("Não posso nesta data") e pode encerrar. API: módulo `recurring` (gera 14 dias à frente por timer e na leitura, idempotente sob concorrência, conflito de horário → data ocupada + aviso com atalho para outros profissionais), 4 notificações novas, evento de tempo real `recurring.updated`. Mensal = mesma semana do mês (1ª terça…). Demonstração do Pages com as duas histórias (cliente cria e pula; profissional tem a "Marina" como cliente fixa). Telas: `docs/screens/recurring/01…06`.
+
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
+## Testes executados (saída real, 2026-12-28, após a Sprint 6C parte 1)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total` (lint: 0 erros; os 2 avisos antigos de `console` em `apps/api/perf/search.perf.ts`).
+- tokens: `Tests 28 passed (28)` · shared: `Tests 102 passed (102)` (7 novos: datas semanal/quinzenal/mensal, 5ª semana → 4ª, fuso de São Paulo à noite, ações e regras de pular/recusar) · API unit: `Tests 18 passed (18)` · API integração (PostGIS): `Tests 93 passed (93)` (9 novos: plano semanal gera 2 datas, leituras simultâneas sem duplicar, plano duplicado → 409, IDOR, visão do profissional sem endereço, pular/pausar/retomar/encerrar, recusa com 7 dias, horário ocupado, mensal na mesma semana) · mobile: `Tests: 60 passed, 60 total` (criar plano, atalho do plano, pular e pausar, recusar e encerrar pelo profissional; histórias da demonstração).
+- `pnpm audit --prod --audit-level high` → `16 vulnerabilities found · Severity: 1 low | 13 moderate | 2 high (2 ignored)`, código de saída 0 (sem mudança).
+- `pnpm format:check` → `All matched files use Prettier code style!`
+- Playwright na demonstração (390×844): cliente (contratar → concluir → repetir a cada 15 dias → pular a 1ª data → "Seus planos") e profissional ("Clientes fixos" → recusar data); zero erros no console.
 
 ## Testes executados (saída real, 2026-12-27, após a Sprint 6B parte 2)
 
@@ -129,6 +140,7 @@ _Atualizado em 2026-12-27. Sprints 0 a 5, 6A, 6B (partes 1 e 2) e 7 concluídas.
 - Chamado urgente: sem mapa com ruas dentro do app (precisa de chave de provedor de mapas — autorização) e sem ligação mascarada (provedor pago — autorização); o acompanhamento mostra distância/tempo e abre o app de mapas do celular (DEC-035). Envio de posição só com o app aberto (em segundo plano exige permissão extra do Android — avaliar antes do lançamento). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
+- Plano recorrente: sem cobrança automática 48 h antes (cartão salvo/Pix — Sprint 8); cada data é paga no app como um agendamento comum. Substituto para uma data é um atalho para a categoria, sem convite automático. Geração por timer no processo — com várias instâncias vira job (BullMQ).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
 ## Ambiente local (sessões de nuvem do Claude)
@@ -142,8 +154,8 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 6C (vários dias + recorrência)
+## Próxima tarefa prioritária — Sprint 6C parte 2 (vários dias)
 
-1. Serviços de vários dias com etapas e pagamento por etapa (PRODUCT §13) e serviço recorrente (DEC-029, PRODUCT §14).
+1. Serviços de vários dias com sessões por dia, etapas, aditivos e cancelamento proporcional (PRODUCT §13).
 2. Depois: Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`, jobs BullMQ para ondas, confirmação em 48 h e expirações).
 3. Pendências que dependem de autorização do dono: provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), contato com Asaas/Pagar.me, busca INPI do nome.

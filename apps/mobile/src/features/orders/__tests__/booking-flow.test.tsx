@@ -31,6 +31,8 @@ function booking(over: Partial<BookingDto>): BookingDto {
     status: 'PENDING_PAYMENT',
     mode: 'SCHEDULED',
     urgent: null,
+    recurring: null,
+    canMakeRecurring: false,
     category: { slug: 'jardinagem', name: 'Jardineiro', icon: 'Plant' },
     title: 'Corte de grama',
     scheduledStart: new Date(Date.now() + 3 * 86_400_000).toISOString(),

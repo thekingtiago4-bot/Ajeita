@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useOpenBookingConversation } from '@/features/messaging/useMessaging';
 import { bookingStatusLabel, TIMELINE } from '@/features/orders/labels';
 import { useBooking, useBookingCommand } from '@/features/orders/useOrders';
+import { MakeRecurringCard, PlanLink } from '@/features/recurring/MakeRecurringCard';
 import { UrgentBookingSection } from '@/features/urgent/UrgentBookingSection';
 import { ApiError } from '@/lib/api-client';
 import { useRefetchOnFocus } from '@/lib/useRefetchOnFocus';
@@ -183,7 +184,9 @@ export default function BookingScreen() {
           <Badge label={status.label} tone={status.tone} />
         </View>
 
+        <PlanLink b={b} />
         <UrgentBookingSection b={b} />
+        <MakeRecurringCard b={b} />
 
         {b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && reachedIndex >= 0 ? (
           <Card>

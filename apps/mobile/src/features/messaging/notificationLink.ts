@@ -16,5 +16,9 @@ export function hrefFor(link: NotificationLink): Href {
       return { pathname: '/urgent/[id]', params: { id: link.id } };
     case 'agenda':
       return '/agenda';
+    case 'recurring':
+      return { pathname: '/recurring/[id]', params: { id: link.id } };
+    case 'category':
+      return { pathname: '/category/[slug]', params: { slug: link.slug } };
   }
 }

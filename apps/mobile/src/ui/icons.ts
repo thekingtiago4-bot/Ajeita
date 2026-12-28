@@ -11,6 +11,10 @@ import { BriefcaseIcon as Briefcase } from 'phosphor-react-native/src/icons/Brie
 import { BroomIcon as Broom } from 'phosphor-react-native/src/icons/Broom';
 import { BugIcon as Bug } from 'phosphor-react-native/src/icons/Bug';
 import { CalendarBlankIcon as CalendarBlank } from 'phosphor-react-native/src/icons/CalendarBlank';
+import { CalendarXIcon as CalendarX } from 'phosphor-react-native/src/icons/CalendarX';
+import { PauseIcon as Pause } from 'phosphor-react-native/src/icons/Pause';
+import { PlayIcon as Play } from 'phosphor-react-native/src/icons/Play';
+import { RepeatIcon as Repeat } from 'phosphor-react-native/src/icons/Repeat';
 import { CarIcon as Car } from 'phosphor-react-native/src/icons/Car';
 import { CaretRightIcon as CaretRight } from 'phosphor-react-native/src/icons/CaretRight';
 import { ChatCircleIcon as ChatCircle } from 'phosphor-react-native/src/icons/ChatCircle';
@@ -70,6 +74,10 @@ export const icons = {
   Broom,
   Bug,
   CalendarBlank,
+  CalendarX,
+  Pause,
+  Play,
+  Repeat,
   Car,
   CaretRight,
   ChatCircle,

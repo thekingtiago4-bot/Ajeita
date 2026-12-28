@@ -32,6 +32,10 @@ const ICONS: Record<NotificationDto['type'], IconProps['name']> = {
   URGENT_NO_PROFESSIONAL: 'Warning',
   PRICE_APPROVAL_REQUESTED: 'Receipt',
   PRICE_APPROVAL_ANSWERED: 'Check',
+  RECURRING_PLAN_CREATED: 'Repeat',
+  RECURRING_OCCURRENCE_CREATED: 'CalendarBlank',
+  RECURRING_DATE_UNAVAILABLE: 'CalendarX',
+  RECURRING_PLAN_CHANGED: 'Repeat',
 };
 
 export default function NotificationsScreen() {

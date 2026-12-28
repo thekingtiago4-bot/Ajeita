@@ -52,5 +52,9 @@ describe('flattenPages', () => {
     expect(staleKeysFor('request.updated', { requestId: 'r1' })).toContainEqual(['urgent', 'r1']);
     expect(staleKeysFor('dispatch.offer', { requestId: 'r1' })).toEqual([['dispatch-offers']]);
     expect(staleKeysFor('booking.location', { bookingId: 'b1' })).toEqual([['tracking', 'b1']]);
+    expect(staleKeysFor('recurring.updated', { planId: 'r1' })).toEqual([
+      ['recurring-list'],
+      ['recurring', 'r1'],
+    ]);
   });
 });

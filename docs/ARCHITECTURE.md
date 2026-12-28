@@ -91,6 +91,18 @@ Depois do aceite (`UrgentJobService`, DEC-035): `PUT /v1/bookings/:id/location` 
 `GET /v1/bookings/:id/tracking` (distância, tempo estimado, progresso; posição > 2 min some), `POST /v1/bookings/:id/final-price`
 e `POST /v1/bookings/:id/final-price/answer`. Sem SDK de mapa no app: "Ver no mapa" abre o app de mapas do aparelho.
 
+### Plano recorrente
+
+Módulo `recurring` (DEC-036). `recurring_plans` guarda a âncora (`anchor_at`, início do atendimento de origem),
+frequência, preço e status; `recurring_skips` guarda datas puladas (cliente), recusadas (profissional) ou ocupadas
+(`SYSTEM`). Cada data vira um `booking` comum com `recurring_plan_id` (único por `(plano, início)`), criado pelo
+`RecurringService.generate` — timer de 10 min + a cada leitura, lock por plano e por profissional. Datas calculadas
+pela regra pura `occurrencesBetween` (`@ajeita/shared`), também usada pelo app para a prévia.
+
+Rotas: `POST /v1/recurring-plans`, `GET /v1/recurring-plans?as=client|pro`, `GET /v1/recurring-plans/:id`,
+`POST /v1/recurring-plans/:id/pause|resume|cancel|skip` (cliente), `.../decline|end` (profissional). Evento de tempo
+real `recurring.updated`.
+
 ## 5. Geolocalização
 
 - Coordenadas como `geography(Point, 4326)` (PostGIS), com índice GiST.
