@@ -46,6 +46,7 @@ model User {
   professional    ProfessionalProfile?
   requests        ServiceRequest[]
   clientBookings  Booking[]            @relation("ClientBookings")
+  recurringPlans  RecurringPlan[]
   messages        Message[]
   notifications   Notification[]
   reviewsWritten  Review[]             @relation("ReviewAuthor")
@@ -140,9 +141,10 @@ model Address {
   createdAt      DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  requests ServiceRequest[]
-  bookings Booking[]
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests       ServiceRequest[]
+  bookings       Booking[]
+  recurringPlans RecurringPlan[]
 
   @@index([userId])
   @@index([location], type: Gist)
@@ -199,11 +201,12 @@ model ServiceCategory {
   createdAt               DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  group         ServiceGroup           @relation(fields: [groupId], references: [id])
-  professionals ProfessionalCategory[]
-  packages      ServicePackage[]
-  requests      ServiceRequest[]
-  bookings      Booking[]
+  group          ServiceGroup           @relation(fields: [groupId], references: [id])
+  professionals  ProfessionalCategory[]
+  packages       ServicePackage[]
+  requests       ServiceRequest[]
+  bookings       Booking[]
+  recurringPlans RecurringPlan[]
 
   @@index([groupId, sortOrder])
   @@map("service_categories")
@@ -253,16 +256,17 @@ model ProfessionalProfile {
   createdAt         DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categories   ProfessionalCategory[]
-  packages     ServicePackage[]
-  availability AvailabilitySlot[]
-  kyc          KycSubmission[]
-  portfolio    PortfolioPhoto[]
-  proposals    Proposal[]
-  bookings     Booking[]
-  payouts      Payout[]
-  offers       DispatchOffer[]
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories     ProfessionalCategory[]
+  packages       ServicePackage[]
+  availability   AvailabilitySlot[]
+  kyc            KycSubmission[]
+  portfolio      PortfolioPhoto[]
+  proposals      Proposal[]
+  bookings       Booking[]
+  recurringPlans RecurringPlan[]
+  payouts        Payout[]
+  offers         DispatchOffer[]
 
   @@index([status])
   @@index([baseLocation], type: Gist)
@@ -295,9 +299,10 @@ model ServicePackage {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  professional ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
-  category     ServiceCategory     @relation(fields: [categoryId], references: [id])
-  bookings     Booking[]
+  professional   ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  category       ServiceCategory     @relation(fields: [categoryId], references: [id])
+  bookings       Booking[]
+  recurringPlans RecurringPlan[]
 
   @@index([professionalId])
   @@map("service_packages")
@@ -491,6 +496,8 @@ model Booking {
   proLocation          Unsupported("geography(Point, 4326)")? @map("pro_location")
   proLocationAt        DateTime?                              @map("pro_location_at") @db.Timestamptz(3)
   trackingStartM       Int?                                   @map("tracking_start_m")
+  /// Occurrence of a recurring plan (DEC-036).
+  recurringPlanId      String?                                @map("recurring_plan_id") @db.Uuid
   createdAt            DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -507,11 +514,77 @@ model Booking {
   disputes      Dispute[]
   reviews       Review[]
   conversations Conversation[]
+  recurringPlan RecurringPlan?      @relation("PlanOccurrences", fields: [recurringPlanId], references: [id])
+  planFromThis  RecurringPlan?      @relation("PlanSource")
 
+  @@unique([recurringPlanId, scheduledStart])
   @@index([professionalId, scheduledStart])
   @@index([clientId, createdAt(sort: Desc)])
   @@index([status])
   @@map("bookings")
+}
+
+enum RecurringFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum RecurringPlanStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+/// Recurring plan (PRODUCT §14, DEC-029/036): generates ordinary bookings 14 days ahead.
+model RecurringPlan {
+  id              String              @id @default(uuid()) @db.Uuid
+  clientId        String              @map("client_id") @db.Uuid
+  professionalId  String              @map("professional_id") @db.Uuid
+  categoryId      String              @map("category_id") @db.Uuid
+  addressId       String              @map("address_id") @db.Uuid
+  packageId       String?             @map("package_id") @db.Uuid
+  sourceBookingId String              @unique @map("source_booking_id") @db.Uuid
+  title           String
+  frequency       RecurringFrequency
+  /// First occurrence (the source booking's start): weekday and time come from it.
+  anchorAt        DateTime            @map("anchor_at") @db.Timestamptz(3)
+  durationMin     Int                 @map("duration_min")
+  priceCents      Int                 @map("price_cents")
+  status          RecurringPlanStatus @default(ACTIVE)
+  endedBy         CancelActor?        @map("ended_by")
+  endedAt         DateTime?           @map("ended_at") @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client        User                @relation(fields: [clientId], references: [id])
+  professional  ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  category      ServiceCategory     @relation(fields: [categoryId], references: [id])
+  address       Address             @relation(fields: [addressId], references: [id])
+  package       ServicePackage?     @relation(fields: [packageId], references: [id])
+  sourceBooking Booking             @relation("PlanSource", fields: [sourceBookingId], references: [id])
+  occurrences   Booking[]           @relation("PlanOccurrences")
+  skips         RecurringSkip[]
+
+  @@index([clientId, status])
+  @@index([professionalId, status])
+  @@index([status])
+  @@map("recurring_plans")
+}
+
+/// A date of a plan that will not be generated: skipped by the client, declined by the professional,
+/// or unavailable (the professional already had a job then).
+model RecurringSkip {
+  id        String      @id @default(uuid()) @db.Uuid
+  planId    String      @map("plan_id") @db.Uuid
+  start     DateTime    @db.Timestamptz(3)
+  by        CancelActor
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  plan RecurringPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, start])
+  @@map("recurring_skips")
 }
 
 model BookingEvent {

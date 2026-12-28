@@ -15,6 +15,7 @@ import {
   InvalidTransitionError,
   MIN_LEAD_TIME_MS,
   PRO_STATUS_ACTIONS,
+  recurrenceLabel,
 } from '@ajeita/shared';
 import { Prisma } from '@ajeita/db';
 import { type z } from 'zod';
@@ -44,6 +45,8 @@ export interface InsertBooking {
   /** Urgent dispatch (DEC-034): mode and optional tow destination. */
   mode?: 'SCHEDULED' | 'URGENT';
   destination?: { lat: number; lng: number } | null;
+  /** Occurrence of a recurring plan (DEC-036). */
+  recurringPlanId?: string | null;
 }
 
 /** Shape of service_requests.answers for urgent calls (written by DispatchService). */
@@ -85,7 +88,7 @@ export class BookingsService {
   ) {}
 
   /** Side effects after a committed status change: realtime hints + notification for the other side. */
-  private async announce(
+  async announce(
     id: string,
     status: BookingStatus,
     actor: 'CLIENT' | 'PROFESSIONAL' | 'SYSTEM',
@@ -192,10 +195,12 @@ export class BookingsService {
       : Prisma.sql`NULL`;
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       INSERT INTO bookings (id, client_id, professional_id, category_id, mode, request_id, proposal_id, package_id,
-        address_id, location, destination, scheduled_start, price_cents, client_fee_cents, commission_cents, status, updated_at)
+        address_id, location, destination, scheduled_start, price_cents, client_fee_cents, commission_cents, status,
+        recurring_plan_id, updated_at)
       VALUES (gen_random_uuid(), ${b.clientId}::uuid, ${b.professionalId}::uuid, ${b.categoryId}::uuid, ${mode}::"CategoryMode",
         ${b.requestId}::uuid, ${b.proposalId}::uuid, ${b.packageId}::uuid, ${b.addressId}::uuid, ${location}, ${destination},
-        ${b.scheduledStart}, ${price.serviceCents}, ${price.clientFeeCents}, ${price.commissionCents}, 'PENDING_PAYMENT', now())
+        ${b.scheduledStart}, ${price.serviceCents}, ${price.clientFeeCents}, ${price.commissionCents}, 'PENDING_PAYMENT',
+        ${b.recurringPlanId ?? null}::uuid, now())
       RETURNING id`;
     const id = rows[0]?.id;
     if (!id) throw new Error('booking insert returned no id');
@@ -320,6 +325,10 @@ export class BookingsService {
         finalPriceAt: true,
         priceChangeCents: true,
         priceChangeReason: true,
+        addressId: true,
+        professionalId: true,
+        recurringPlan: { select: { id: true, title: true, frequency: true, anchorAt: true } },
+        planFromThis: { select: { id: true } },
         category: { select: { slug: true, name: true, icon: true, lateCancelFeeCents: true } },
         request: { select: { title: true, answers: true } },
         package: { select: { title: true } },
@@ -370,6 +379,23 @@ export class BookingsService {
     return b.status === 'IN_PROGRESS' && !b.finalPriceAt ? [...base, 'SET_FINAL_PRICE'] : base;
   }
 
+  /** A completed scheduled booking with an address becomes a plan once per client, professional and category. */
+  private async canMakeRecurring(
+    b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
+  ): Promise<boolean> {
+    if (b.status !== 'COMPLETED' || b.mode !== 'SCHEDULED' || !b.addressId) return false;
+    if (b.recurringPlan || b.planFromThis) return false;
+    const open = await this.prisma.db.recurringPlan.count({
+      where: {
+        clientId: b.clientId,
+        professionalId: b.professionalId,
+        category: { slug: b.category.slug },
+        status: { in: ['ACTIVE', 'PAUSED'] },
+      },
+    });
+    return open === 0;
+  }
+
   async get(userId: string, id: string): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b) throw notFound();
@@ -381,7 +407,7 @@ export class BookingsService {
       status: b.status,
       mode: b.mode === 'URGENT' ? 'URGENT' : 'SCHEDULED',
       category: { slug: b.category.slug, name: b.category.name, icon: b.category.icon },
-      title: b.request?.title ?? b.package?.title ?? b.category.name,
+      title: b.recurringPlan?.title ?? b.request?.title ?? b.package?.title ?? b.category.name,
       scheduledStart: b.scheduledStart?.toISOString() ?? null,
       price: {
         serviceCents,
@@ -416,6 +442,16 @@ export class BookingsService {
         avatarUrl: b.professional.user.avatarUrl,
         verified: b.professional.verifiedAt !== null,
       },
+      recurring: b.recurringPlan
+        ? {
+            planId: b.recurringPlan.id,
+            label: recurrenceLabel({
+              frequency: b.recurringPlan.frequency,
+              anchor: b.recurringPlan.anchorAt,
+            }),
+          }
+        : null,
+      canMakeRecurring: role === 'CLIENT' && (await this.canMakeRecurring(b)),
       viewerRole: role,
       allowedActions: this.actionsFor(b, role),
       cancellationFeeCents: b.cancellationFeeCents,
@@ -443,7 +479,7 @@ export class BookingsService {
   }
 
   /** Compare-and-set transition validated by the shared state machine, with an audit event. */
-  private async transition(
+  async transition(
     tx: Tx,
     id: string,
     from: BookingStatus,

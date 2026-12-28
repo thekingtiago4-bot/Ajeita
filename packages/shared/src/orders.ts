@@ -154,6 +154,10 @@ export interface BookingDto {
   } | null;
   client: { firstName: string };
   professional: { id: string; displayName: string; avatarUrl: string | null; verified: boolean };
+  /** Occurrence of a recurring plan (DEC-036), or null. */
+  recurring: { planId: string; label: string } | null;
+  /** Client may turn this completed booking into a recurring plan. */
+  canMakeRecurring: boolean;
   viewerRole: 'CLIENT' | 'PROFESSIONAL';
   allowedActions: BookingAction[];
   cancellationFeeCents: number | null;

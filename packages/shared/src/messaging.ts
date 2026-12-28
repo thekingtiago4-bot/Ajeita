@@ -69,6 +69,10 @@ export const NOTIFICATION_TYPES = [
   'URGENT_NO_PROFESSIONAL',
   'PRICE_APPROVAL_REQUESTED',
   'PRICE_APPROVAL_ANSWERED',
+  'RECURRING_PLAN_CREATED',
+  'RECURRING_OCCURRENCE_CREATED',
+  'RECURRING_DATE_UNAVAILABLE',
+  'RECURRING_PLAN_CHANGED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -79,7 +83,9 @@ export type NotificationLink =
   | { screen: 'opportunity'; id: string }
   | { screen: 'conversation'; id: string }
   | { screen: 'urgent'; id: string }
-  | { screen: 'agenda' };
+  | { screen: 'agenda' }
+  | { screen: 'recurring'; id: string }
+  | { screen: 'category'; slug: string };
 
 export interface NotificationDto {
   id: string;
@@ -120,7 +126,21 @@ type CopyInput =
   | { type: 'URGENT_ASSIGNED'; proName: string; etaMin: number }
   | { type: 'URGENT_NO_PROFESSIONAL'; category: string }
   | { type: 'PRICE_APPROVAL_REQUESTED'; proName: string; priceCents: number; capCents: number }
-  | { type: 'PRICE_APPROVAL_ANSWERED'; approved: boolean; priceCents: number };
+  | { type: 'PRICE_APPROVAL_ANSWERED'; approved: boolean; priceCents: number }
+  | { type: 'RECURRING_PLAN_CREATED'; clientName: string; label: string }
+  | { type: 'RECURRING_OCCURRENCE_CREATED'; title: string; when: string }
+  | {
+      type: 'RECURRING_DATE_UNAVAILABLE';
+      proName: string;
+      when: string;
+      reason: 'declined' | 'busy';
+    }
+  | {
+      type: 'RECURRING_PLAN_CHANGED';
+      by: 'cliente' | 'profissional';
+      change: 'PAUSED' | 'RESUMED' | 'CANCELLED';
+      title: string;
+    };
 
 /** Single source of truth for notification copy (pt-BR), shared by push and the in-app center. */
 export function notificationCopy(input: CopyInput): { title: string; body: string } {
@@ -193,6 +213,29 @@ export function notificationCopy(input: CopyInput): { title: string; body: strin
             title: 'Novo valor recusado',
             body: `O cliente manteve o máximo combinado: ${formatBRL(input.priceCents)}.`,
           };
+    case 'RECURRING_PLAN_CREATED':
+      return {
+        title: 'Novo cliente fixo',
+        body: `${input.clientName} transformou o atendimento em plano: ${input.label.toLowerCase()}.`,
+      };
+    case 'RECURRING_OCCURRENCE_CREATED':
+      return {
+        title: 'Próxima data do seu plano',
+        body: `“${input.title}” em ${input.when}. Pague pelo app para confirmar.`,
+      };
+    case 'RECURRING_DATE_UNAVAILABLE':
+      return {
+        title: `${input.proName} não pode em ${input.when}`,
+        body:
+          input.reason === 'declined'
+            ? 'Seu plano continua. Veja outros profissionais avaliados só para essa data.'
+            : 'Já havia outro compromisso nesse horário. Seu plano continua; veja outros profissionais para essa data.',
+      };
+    case 'RECURRING_PLAN_CHANGED': {
+      const what =
+        input.change === 'PAUSED' ? 'pausou' : input.change === 'RESUMED' ? 'retomou' : 'encerrou';
+      return { title: 'Plano atualizado', body: `O ${input.by} ${what} o plano “${input.title}”.` };
+    }
     case 'MESSAGE_RECEIVED': {
       const preview = input.preview.length > 80 ? `${input.preview.slice(0, 79)}…` : input.preview;
       return { title: input.from, body: preview };
