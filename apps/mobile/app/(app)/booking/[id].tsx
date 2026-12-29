@@ -13,6 +13,10 @@ import { useOpenBookingConversation } from '@/features/messaging/useMessaging';
 import { bookingStatusLabel, TIMELINE } from '@/features/orders/labels';
 import { useBooking, useBookingCommand } from '@/features/orders/useOrders';
 import { MultiDaySection } from '@/features/multiday/MultiDaySection';
+import { PaymentPicker } from '@/features/payments/PaymentPicker';
+import { PixPending } from '@/features/payments/PixPending';
+import { Receipts } from '@/features/payments/Receipts';
+import { usePaymentInput } from '@/features/payments/usePaymentInput';
 import { MakeRecurringCard, PlanLink } from '@/features/recurring/MakeRecurringCard';
 import { UrgentBookingSection } from '@/features/urgent/UrgentBookingSection';
 import { ApiError } from '@/lib/api-client';
@@ -25,7 +29,6 @@ import {
   BottomBar,
   Button,
   Card,
-  Chip,
   ErrorState,
   Icon,
   ListItem,
@@ -41,7 +44,8 @@ export default function BookingScreen() {
   useRefetchOnFocus(refetch);
   const cmd = useBookingCommand(id ?? '');
   const openChat = useOpenBookingConversation(id ?? '');
-  const [method, setMethod] = useState<'PIX' | 'CARD'>('PIX');
+  const payInput = usePaymentInput({ onChange: () => cmd.reset() });
+  const [changeMethod, setChangeMethod] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   if (isPending) {
@@ -111,11 +115,20 @@ export default function BookingScreen() {
           enRoute: b.status === 'EN_ROUTE',
         }).feeCents;
 
+  const pixOpen = isClient && !b.multiDay && !!b.pendingPayment;
   const primary = (() => {
-    if (can('PAY'))
+    if (can('PAY') && (!pixOpen || changeMethod))
       return {
-        label: `Pagar ${formatBRL(b.price.totalCents)}`,
-        run: () => cmd.mutate({ kind: 'pay', method }),
+        label:
+          payInput.method === 'PIX'
+            ? `Gerar Pix de ${formatBRL(b.price.totalCents)}`
+            : `Pagar ${formatBRL(b.price.totalCents)}`,
+        disabled: !payInput.ready,
+        run: () => {
+          const input = payInput.build();
+          if (!input) return;
+          cmd.mutate({ kind: 'pay', ...input }, { onSuccess: () => setChangeMethod(false) });
+        },
       };
     if (can('EN_ROUTE'))
       return {
@@ -350,27 +363,31 @@ export default function BookingScreen() {
           </View>
         </Card>
 
-        {can('PAY') ? (
-          <View style={{ gap: t.space[3] }}>
-            <Text variant="title3">Forma de pagamento</Text>
-            <View style={{ flexDirection: 'row', gap: t.space[2] }}>
-              <Chip label="Pix" selected={method === 'PIX'} onPress={() => setMethod('PIX')} />
-              <Chip
-                label="Cartão de crédito"
-                selected={method === 'CARD'}
-                onPress={() => setMethod('CARD')}
-              />
-            </View>
-            <Banner
-              tone="info"
-              icon="Info"
-              message="Ambiente de testes: o pagamento é simulado e nenhuma cobrança é feita."
-            />
-          </View>
+        {can('PAY') && pixOpen && !changeMethod && b.pendingPayment ? (
+          <PixPending
+            payment={b.pendingPayment}
+            bookingId={b.id}
+            onChangeMethod={() => setChangeMethod(true)}
+          />
+        ) : can('PAY') ? (
+          <PaymentPicker state={payInput} />
+        ) : null}
+
+        {isClient && !b.multiDay ? (
+          <Receipts payments={b.payments} released={b.status === 'COMPLETED'} />
         ) : null}
 
         {b.status === 'AWAITING_CONFIRMATION' && isClient ? (
-          <Banner message="Confirme se o serviço foi feito como combinado. Se não confirmar nem contestar em 48 horas, ele é confirmado automaticamente." />
+          <Banner
+            message={`Confirme se o serviço foi feito como combinado. O pagamento continua retido até você confirmar${
+              b.autoReleaseAt ? ` ou, sem resposta, até ${formatSaoPaulo(b.autoReleaseAt)}` : ''
+            }.`}
+          />
+        ) : null}
+        {b.status === 'AWAITING_CONFIRMATION' && !isClient && b.autoReleaseAt ? (
+          <Banner
+            message={`Aguardando o cliente confirmar. Sem resposta, o valor é liberado para você em ${formatSaoPaulo(b.autoReleaseAt)}.`}
+          />
         ) : null}
         {error ? <Banner tone="danger" icon="Warning" message={error} /> : null}
 
@@ -434,6 +451,7 @@ export default function BookingScreen() {
             size="lg"
             fullWidth
             loading={cmd.isPending && !confirmCancel}
+            disabled={'disabled' in primary ? primary.disabled : false}
             onPress={primary.run}
           />
         </BottomBar>

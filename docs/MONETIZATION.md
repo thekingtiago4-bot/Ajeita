@@ -35,6 +35,10 @@ Lançamentos no razão (`LedgerEntry`): `CLIENT_PAYABLE` → `ESCROW` (captura) 
 - Liberação: confirmação do cliente ou 48h após "concluído" sem disputa.
 - Repasse ao profissional: D+2 após liberação via split do provedor (sub-conta do profissional). Mínimo de saque: R$ 20.
 
+**Implementado (Sprint 8 parte 1, DEC-038, sandbox):** captura → escrow; conclusão (ou 48 h sem contestação) libera
+para `PRO_RECEIVABLE` + `PLATFORM_REVENUE`; cancelamento: a taxa vai ao profissional, o resto volta ao cliente;
+por etapa nos serviços de vários dias. Repasse D+2 e saque mínimo ficam para a parte 2.
+
 ## 4. Provedor de pagamentos (decisão pendente — DEC-007)
 
 Requisitos: Pix + cartão, **split/marketplace com sub-contas**, escrow/liberação manual, webhooks assinados,

@@ -108,6 +108,13 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - `mysql2` (via Prisma CLI, GHSA-f763-mv98-7rv9, alta): só afeta MySQL — usamos PostgreSQL. Forçado 3.27.0 por override.
 - `domutils` (via `react-native-svg` → `css-select@5`, GHSA-42h4-gpjh-8xhf e GHSA-67qx-9g9r-35qr, altas): negação de serviço ao processar documentos XML/RSS muito aninhados. **Exceção justificada** (`auditConfig.ignoreGhsas` no `pnpm-workspace.yaml`): o app nunca interpreta SVG/XML/RSS vindo de fora (não usa `SvgXml`, `SvgCss` nem `SvgUri`; só componentes SVG próprios). A correção exige `css-select@7`, que o `react-native-svg` 15.16.2 ainda não adotou. Remover a exceção quando ele atualizar; proibido passar a renderizar SVG remoto enquanto isso.
 
+### Pagamentos — implementado no sandbox (DEC-038)
+
+- O app tokeniza o cartão no aparelho; a API aceita só `cardToken` (regex `tok_…`) e guarda bandeira + 4 últimos (CHECK no banco). Teste de integração confere que nenhuma sequência de 12+ dígitos chega à tabela `payments`.
+- Webhook: rota pública por provedor, corpo cru, assinatura `t=<ts>,v1=<hmac-sha256>` conferida em tempo constante, tolerância de 5 min; assinatura inválida/velha → 401 `WEBHOOK_INVALID`; evento repetido → sem efeito. `PAYMENT_WEBHOOK_SECRET` ≥ 32 caracteres; produção recusa o segredo de desenvolvimento e o provedor simulado.
+- O app **nunca** confirma pagamento: Pix só vira pago por webhook. O botão de simulação existe só no sandbox, só para o cliente dono do pagamento (404 para os demais e em produção).
+- Razão contábil protegida no banco (fecha em zero, append-only); liquidação única por compare-and-set.
+
 ### Pagamentos (planejado — DEC-032)
 
 - Cartão: tokenização no app pelo SDK do provedor (número, validade e CVV vão direto ao provedor); guardamos só `token`, bandeira, últimos 4 dígitos e validade mês/ano. Nunca logar nem trafegar PAN/CVV pela nossa API (escopo PCI SAQ-A).

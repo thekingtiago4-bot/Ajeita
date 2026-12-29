@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/features/auth/AuthProvider';
 
 export type StageCommand =
-  | { kind: 'pay'; method: 'PIX' | 'CARD'; stageId?: string }
+  | { kind: 'pay'; method: 'PIX' | 'CARD'; cardToken?: string; stageId?: string }
   | { kind: 'start' | 'deliver' | 'confirm'; stageId: string }
   | { kind: 'dispute'; stageId: string; reason: string }
   | { kind: 'check-in' | 'check-out' }
@@ -13,7 +13,10 @@ export type StageCommand =
 function route(c: StageCommand): { path: string; body?: unknown } {
   switch (c.kind) {
     case 'pay':
-      return { path: 'stages/pay', body: { method: c.method, stageId: c.stageId } };
+      return {
+        path: 'stages/pay',
+        body: { method: c.method, cardToken: c.cardToken, stageId: c.stageId },
+      };
     case 'start':
     case 'deliver':
     case 'confirm':

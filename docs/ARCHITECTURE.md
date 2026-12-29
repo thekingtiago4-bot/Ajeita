@@ -108,7 +108,7 @@ real `recurring.updated`.
 Dentro do módulo `orders` (DEC-037). `bookings.work_days` não nulo marca um serviço por etapas; `booking_stages`
 (seq, título, dias, preço/taxa/comissão por etapa, status próprio, datas de pagamento/início/entrega),
 `work_sessions` (um registro por dia de São Paulo) e `change_orders` (aditivos; no máximo um `PROPOSED` por
-agendamento). `payments` e `disputes` ganham `stage_id`. `StagesService` executa as ações sob o lock
+agendamento). `payments` ganha `stage_ids` (um pagamento pode financiar várias etapas) e `disputes` ganha `stage_id`. `StagesService` executa as ações sob o lock
 `booking:<id>`; `BookingsService.syncStaged` faz o status do agendamento seguir as etapas; `releaseDue` libera
 etapas entregues há 48 h na leitura. Regras puras em `@ajeita/shared/multiday` (`planStages`, `stageActionsFor`,
 `cancelStages`, `canReduceStage`) — as mesmas usadas pelo app e pela demonstração.
@@ -117,6 +117,19 @@ Rotas: `POST /v1/bookings/:id/stages/pay` (cliente; uma etapa ou todas),
 `POST /v1/bookings/:id/stages/:stageId/start|deliver` (profissional), `.../confirm|dispute` (cliente),
 `POST /v1/bookings/:id/check-in|check-out` (profissional), `POST /v1/bookings/:id/change-orders` (profissional),
 `POST /v1/bookings/:id/change-orders/:changeId/answer` (cliente). `GET /v1/bookings/:id` traz `multiDay`.
+
+### Pagamentos (núcleo financeiro)
+
+Módulo global `payments` (DEC-038): `PaymentProvider` (hoje `FakePaymentProvider`), `LedgerService` (lança
+partidas que fecham em zero; calcula o retido por agendamento/etapa) e `PaymentsService` (cobrança, captura,
+webhook, reembolso, liquidação). `orders` registra um _capture handler_ — o que a captura significa (agendamento →
+Confirmado; etapas → pagas) — e chama `settleBooking`/`settleStage` na conclusão, no cancelamento, na liberação em
+48 h e no cancelamento proporcional. Pix vence em 30 min; cobranças abertas são expiradas sob o lock `booking:<id>`.
+
+Rotas: `POST /v1/bookings/:id/pay` e `POST /v1/bookings/:id/stages/pay` (`{ method: 'PIX' }` ou
+`{ method: 'CARD', cardToken }`), `POST /v1/webhooks/payments/:provider` (pública, corpo cru + assinatura),
+`POST /v1/sandbox/payments/:id/pay-pix` (só sandbox). `GET /v1/bookings/:id` traz `pendingPayment` (Pix aberto),
+`payments` (recibos, só para o cliente) e `autoReleaseAt`.
 
 ## 5. Geolocalização
 

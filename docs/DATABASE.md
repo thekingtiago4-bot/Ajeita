@@ -56,8 +56,9 @@ PostgreSQL 16 + PostGIS 3 + extensão `citext`. Schema em `packages/db/prisma/sc
 
 ### Dinheiro
 
-- **Payment** — `id, bookingId, stageId?, provider, providerPaymentId, method (PIX/CARD), amountCents, status (PENDING/AUTHORIZED/CAPTURED/REFUNDED/PARTIALLY_REFUNDED/FAILED), idempotencyKey (único)`.
-- **LedgerEntry** — razão contábil de partidas dobradas: `id, bookingId?, account (CLIENT_PAYABLE/PRO_RECEIVABLE/PLATFORM_REVENUE/ESCROW/REFUNDS), direction (DEBIT/CREDIT), amountCents, createdAt`. Soma por transação = 0.
+- **Payment** — `id, bookingId, stageIds uuid[] (GIN), purpose (BOOKING/ADJUSTMENT), provider, providerPaymentId, method (PIX/CARD), amountCents, refundedCents, status (PENDING/AUTHORIZED/CAPTURED/REFUNDED/PARTIALLY_REFUNDED/FAILED/EXPIRED), pixCopyPaste?, pixExpiresAt?, cardBrand?, cardLast4?, failureCode?, capturedAt?, idempotencyKey (único)`. CHECKs: campos de cartão só em CARD e `card_last4` com 4 dígitos; Pix com código e validade; `captured_at` preenchido exatamente nos status capturados; reembolso só de pagamento capturado (DEC-038).
+- **LedgerEntry** — razão contábil de partidas dobradas: `id, transactionId, bookingId?, stageId?, paymentId?, professionalId? (só PRO_RECEIVABLE), account (CLIENT_PAYABLE/ESCROW/PRO_RECEIVABLE/PLATFORM_REVENUE/REFUNDS/PAYOUTS), direction (DEBIT/CREDIT), amountCents > 0, memo, createdAt`. **Gatilho adiado: cada `transaction_id` fecha em zero no commit; gatilho append-only** (sem DELETE nem alteração de valores). Retido = crédito − débito de `ESCROW` por agendamento/etapa.
+- `bookings.delivered_at` (início das 48 h) e `bookings.settled_at` / `booking_stages.settled_at` (liquidação única; CHECK: agendamento só liquidado se Concluído ou Cancelado).
 - **Payout** — `professionalId, amountCents, status, provider, providerRef, scheduledFor, paidAt`.
 - **WebhookEvent** — `provider, eventId (único), payload jsonb, processedAt` (idempotência).
 - **Dispute** — `bookingId, stageId?, openedById, reason, description, status, resolution, refundCents, resolvedById`.

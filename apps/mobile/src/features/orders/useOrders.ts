@@ -102,7 +102,8 @@ export function useBooking(id: string) {
     refetchInterval: (q) =>
       !realtime &&
       q.state.data &&
-      ['CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'].includes(q.state.data.status)
+      (['CONFIRMED', 'EN_ROUTE', 'IN_PROGRESS'].includes(q.state.data.status) ||
+        q.state.data.pendingPayment)
         ? 4000
         : false,
   });
@@ -121,7 +122,7 @@ export function useCreatePackageBooking() {
 }
 
 type BookingCommand =
-  | { kind: 'pay'; method: 'PIX' | 'CARD' }
+  | { kind: 'pay'; method: 'PIX' | 'CARD'; cardToken?: string }
   | { kind: 'status'; to: 'EN_ROUTE' | 'IN_PROGRESS' | 'AWAITING_CONFIRMATION' }
   | { kind: 'confirm' }
   | { kind: 'cancel' };
@@ -133,7 +134,10 @@ export function useBookingCommand(id: string) {
     mutationFn: (cmd: BookingCommand) => {
       switch (cmd.kind) {
         case 'pay':
-          return api.post<BookingDto>(`/bookings/${id}/pay`, { method: cmd.method });
+          return api.post<BookingDto>(`/bookings/${id}/pay`, {
+            method: cmd.method,
+            ...(cmd.cardToken ? { cardToken: cmd.cardToken } : {}),
+          });
         case 'status':
           return api.post<BookingDto>(`/bookings/${id}/status`, { to: cmd.to });
         case 'confirm':

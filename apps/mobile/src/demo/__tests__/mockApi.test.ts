@@ -16,6 +16,8 @@ import {
 } from '@ajeita/shared';
 import { createDemoApi, DEMO_OTP } from '../mockApi';
 
+const CARD = { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' } as const;
+
 describe('demo API (public showcase)', () => {
   let clock = 1_800_000_000_000;
   let spy: jest.SpyInstance<number, []>;
@@ -88,7 +90,21 @@ describe('demo API (public showcase)', () => {
         method: 'PIX',
       })
     ).body;
+    // Pix: an open copy-and-paste code first; a repeated tap shows the same one.
+    expect(booking.status).toBe('PENDING_PAYMENT');
+    const pix = booking.pendingPayment!;
+    expect(pix).toMatchObject({ method: 'PIX', status: 'PENDING', sandbox: true });
+    expect(pix.amountCents).toBe(booking.price.totalCents);
+    expect(pix.pix!.copyPaste).toMatch(/^000201/);
+    const again = await call<BookingDto>(api, 'POST', `/bookings/${booking.id}/pay`, {
+      method: 'PIX',
+    });
+    expect(again.body.pendingPayment!.id).toBe(pix.id);
+    expect((await call(api, 'POST', `/sandbox/payments/${pix.id}/pay-pix`)).status).toBe(200);
+    booking = (await call<BookingDto>(api, 'GET', `/bookings/${booking.id}`)).body;
     expect(booking.status).toBe('CONFIRMED');
+    expect(booking.pendingPayment).toBeNull();
+    expect(booking.payments.map((p) => p.status)).toEqual(['CAPTURED']);
     expect(booking.price.totalCents).toBe(
       booking.price.serviceCents + booking.price.clientFeeCents,
     );
@@ -180,7 +196,14 @@ describe('demo API (public showcase)', () => {
     const { bookingId } = (
       await call<{ bookingId: string }>(api, 'POST', `/proposals/${proposal.id}/accept`)
     ).body;
-    await call(api, 'POST', `/bookings/${bookingId}/pay`, { method: 'PIX' });
+    // Declined test card → 402 with a clear message; an approved one confirms.
+    const declined = await call(api, 'POST', `/bookings/${bookingId}/pay`, {
+      method: 'CARD',
+      cardToken: 'tok_test_visa_0002_declined',
+    });
+    expect(declined.status).toBe(402);
+    expect(JSON.stringify(declined.body)).toMatch(/CARD_DECLINED/);
+    await call(api, 'POST', `/bookings/${bookingId}/pay`, CARD);
     expect(
       (await call<{ id: string }>(api, 'GET', `/bookings/${bookingId}/conversation`)).body.id,
     ).toBe(convId);
@@ -425,7 +448,7 @@ describe('demo API (public showcase)', () => {
     const { bookingId } = (
       await call<{ bookingId: string }>(api, 'POST', `/proposals/${props.proposals[0]!.id}/accept`)
     ).body;
-    await call(api, 'POST', `/bookings/${bookingId}/pay`, { method: 'PIX' });
+    await call(api, 'POST', `/bookings/${bookingId}/pay`, CARD);
     clock += 30_000;
     let done = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/confirm`)).body;
     expect(done.canMakeRecurring).toBe(true);
@@ -529,7 +552,7 @@ describe('demo API (public showcase)', () => {
     const [s1, s2] = b.multiDay!.stages;
     b = (
       await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/pay`, {
-        method: 'PIX',
+        ...CARD,
         stageId: s1!.id,
       })
     ).body;
@@ -544,9 +567,7 @@ describe('demo API (public showcase)', () => {
     b = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/${s1!.id}/confirm`))
       .body;
     expect(b.multiDay!.releasedCents).toBe(b.multiDay!.stages[0]!.totalCents);
-    b = (
-      await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/pay`, { method: 'CARD' })
-    ).body;
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/pay`, CARD)).body;
     expect(b.multiDay!.unpaidCents).toBe(0);
     clock += 5_000; // stage 2 starts and the pro asks for a change order
     b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;

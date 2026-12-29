@@ -150,6 +150,9 @@ function booking(over: Partial<BookingDto> = {}): BookingDto {
     events: [],
     createdAt: new Date().toISOString(),
     multiDay: md(),
+    pendingPayment: null,
+    payments: [],
+    autoReleaseAt: null,
     ...over,
   };
 }

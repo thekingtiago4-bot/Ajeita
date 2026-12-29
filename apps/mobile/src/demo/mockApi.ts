@@ -29,6 +29,11 @@ import {
   haversineM,
   MIN_TRIP_M,
   classifyFinalPrice,
+  fakeCardOutcome,
+  PAYMENT_FAILURES,
+  type PaymentDto,
+  PIX_EXPIRY_MS,
+  BOOKING_AUTO_RELEASE_MS,
   cancelStages,
   canCancelStaged,
   canReduceStage,
@@ -107,6 +112,18 @@ const priceFor = (slug: string, serviceCents: number) =>
     ...DEFAULT_FEE_POLICY,
     commissionBps: categoryOf(slug)?.commissionBps ?? 1500,
   });
+
+interface DemoPay {
+  id: string;
+  method: 'PIX' | 'CARD';
+  status: PaymentDto['status'];
+  amountCents: number;
+  refundedCents: number;
+  stageIds: string[];
+  card: PaymentDto['card'];
+  pix: { copyPaste: string; expiresAt: number } | null;
+  createdAt: number;
+}
 
 /** Renovation categories where the demo's fictional pro proposes stages. */
 const MULTI_DAY_DEMO = ['pintura', 'pedreiro'];
@@ -195,6 +212,8 @@ interface Booking {
   /** Occurrence of a recurring plan (DEC-036). */
   planId?: string;
   md?: DemoMultiDay;
+  /** Client payments on this booking (DEC-038), same shape the API returns. */
+  pays?: DemoPay[];
   urgent?: {
     pickupLabel: string;
     destinationLabel: string | null;
@@ -883,6 +902,118 @@ export function createDemoApi() {
     md.workDays += c.extraDays;
   }
 
+  // ───── Payments (DEC-038): sandbox provider in the browser ─────
+
+  function payDto(p: DemoPay): PaymentDto {
+    return {
+      id: p.id,
+      method: p.method,
+      status: p.status,
+      amountCents: p.amountCents,
+      refundedCents: p.refundedCents,
+      pix:
+        p.status === 'PENDING' && p.pix
+          ? { copyPaste: p.pix.copyPaste, expiresAt: iso(p.pix.expiresAt) }
+          : null,
+      card: p.card,
+      sandbox: true,
+      createdAt: iso(p.createdAt),
+    };
+  }
+  function openPix(b: Booking): DemoPay | undefined {
+    for (const p of b.pays ?? [])
+      if (p.status === 'PENDING' && p.pix && p.pix.expiresAt <= now()) p.status = 'EXPIRED';
+    return (b.pays ?? []).find((p) => p.status === 'PENDING');
+  }
+  /**
+   * Starts a payment like the API: Pix → open code (same one on a repeated tap); card → the
+   * sandbox token decides (approved / declined). Returns the captured payment, or null while a
+   * Pix is open, or a failure response.
+   */
+  function startPayment(
+    b: Booking,
+    body: Body,
+    amountCents: number,
+    stageIds: string[],
+  ): { captured: DemoPay | null } | { fail: Res } {
+    b.pays ??= [];
+    const method = body.method === 'CARD' ? 'CARD' : 'PIX';
+    const open = openPix(b);
+    if (method === 'PIX') {
+      if (open && open.amountCents === amountCents && open.stageIds.join() === stageIds.join())
+        return { captured: null };
+      if (open) open.status = 'EXPIRED';
+      const id = uid('pay');
+      b.pays.push({
+        id,
+        method,
+        status: 'PENDING',
+        amountCents,
+        refundedCents: 0,
+        stageIds,
+        card: null,
+        pix: {
+          copyPaste: `00020126580014br.gov.bcb.pix0136${id.slice(-12)}-demo5204000053039865802BR5914AJEITA SANDBOX6009SAO PAULO6304DEMO`,
+          expiresAt: now() + PIX_EXPIRY_MS,
+        },
+        createdAt: now(),
+      });
+      return { captured: null };
+    }
+    const card = fakeCardOutcome(str(body.cardToken));
+    if (!card) return { fail: fail(400, 'VALIDATION_FAILED', 'Informe o cartão.') };
+    if (open) open.status = 'EXPIRED';
+    const pay: DemoPay = {
+      id: uid('pay'),
+      method,
+      status: card.outcome === 'approved' ? 'CAPTURED' : 'FAILED',
+      amountCents,
+      refundedCents: 0,
+      stageIds,
+      card: { brand: card.brand, last4: card.last4 },
+      pix: null,
+      createdAt: now(),
+    };
+    b.pays.push(pay);
+    if (card.outcome !== 'approved') {
+      const code = card.outcome === 'insufficient' ? 'INSUFFICIENT_FUNDS' : 'CARD_DECLINED';
+      return { fail: fail(402, code, PAYMENT_FAILURES[code]) };
+    }
+    return { captured: pay };
+  }
+  /** What a capture means: confirm the booking, or mark the funded stages paid. */
+  function applyCapture(b: Booking, p: DemoPay) {
+    const t = now();
+    if (p.stageIds.length === 0) {
+      if (b.status !== 'PENDING_PAYMENT') return;
+      b.paidAt = t;
+      addEvent(b, 'CONFIRMED', t);
+      const conv = b.convId ? chat.convs.get(b.convId) : undefined;
+      if (conv) chat.system(conv, PAID_NOTE);
+      return;
+    }
+    if (!b.md) return;
+    for (const st of b.md.stages)
+      if (p.stageIds.includes(st.id) && st.status === 'PENDING_PAYMENT') payStage(b, st, t);
+    syncStaged(b, b.md, t);
+  }
+  /** Cancellation: the fee stays with the professional, the rest goes back (newest payment first). */
+  function refundOnCancel(b: Booking, fee: number) {
+    let left =
+      (b.pays ?? [])
+        .filter((p) => p.status === 'CAPTURED' && p.stageIds.length === 0)
+        .reduce((a, p) => a + p.amountCents - p.refundedCents, 0) - fee;
+    for (const p of [...(b.pays ?? [])].reverse()) {
+      if (p.status === 'PENDING') p.status = 'EXPIRED';
+      if (left <= 0 || p.stageIds.length > 0) continue;
+      if (p.status !== 'CAPTURED' && p.status !== 'PARTIALLY_REFUNDED') continue;
+      const take = Math.min(left, p.amountCents - p.refundedCents);
+      p.refundedCents += take;
+      p.status = p.refundedCents === p.amountCents ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+      left -= take;
+    }
+  }
+
   function bookingDto(b: Booking): BookingDto {
     const price = b.md ? stagedPrice(b) : priceFor(b.categorySlug, b.serviceCents);
     const a = addresses.find((x) => x.isDefault);
@@ -957,6 +1088,24 @@ export function createDemoApi() {
           : null;
       })(),
       multiDay: b.md ? multiDayDto(b, b.md) : null,
+      pendingPayment: (() => {
+        if (b.role !== 'CLIENT') return null;
+        const open = openPix(b);
+        return open ? payDto(open) : null;
+      })(),
+      payments:
+        b.role === 'CLIENT'
+          ? (b.pays ?? [])
+              .filter(
+                (p) => p.status !== 'PENDING' && p.status !== 'EXPIRED' && p.status !== 'FAILED',
+              )
+              .map(payDto)
+          : [],
+      autoReleaseAt: (() => {
+        if (b.md || b.status !== 'AWAITING_CONFIRMATION') return null;
+        const at = [...b.events].reverse().find((e) => e.toStatus === 'AWAITING_CONFIRMATION')?.at;
+        return at ? iso(Date.parse(at) + BOOKING_AUTO_RELEASE_MS) : null;
+      })(),
       canMakeRecurring:
         b.role === 'CLIENT' &&
         b.status === 'COMPLETED' &&
@@ -1466,7 +1615,18 @@ export function createDemoApi() {
       return reply(200, bookingDto(b) as unknown as Body);
     }),
   );
-  on('POST', '/bookings/([^/]+)/pay', (m) =>
+  on('POST', '/sandbox/payments/([^/]+)/pay-pix', (m) => {
+    const b = bookings.find((x) => x.role === 'CLIENT' && x.pays?.some((p) => p.id === m[1]));
+    const p = b?.pays?.find((x) => x.id === m[1]);
+    if (!b || !p || p.method !== 'PIX')
+      return fail(404, 'PAYMENT_NOT_FOUND', 'Pagamento não encontrado.');
+    if (openPix(b)?.id !== p.id)
+      return fail(409, 'PAYMENT_NOT_PENDING', 'Este Pix não está mais aberto.');
+    p.status = 'CAPTURED';
+    applyCapture(b, p);
+    return reply(200, { ok: true });
+  });
+  on('POST', '/bookings/([^/]+)/pay', (m, body) =>
     withBooking(m[1], (b) => {
       if (b.md)
         return fail(
@@ -1475,11 +1635,11 @@ export function createDemoApi() {
           'Este serviço é feito por etapas: use as ações de cada etapa.',
         );
       if (b.status !== 'PENDING_PAYMENT') return reply(200, bookingDto(b) as unknown as Body);
-      b.paidAt = now();
-      const res = move(b, 'CONFIRMED', 'SYSTEM');
-      const conv = b.convId ? chat.convs.get(b.convId) : undefined;
-      if (conv) chat.system(conv, PAID_NOTE);
-      return res;
+      const price = priceFor(b.categorySlug, b.serviceCents);
+      const r = startPayment(b, body, price.totalCents, []);
+      if ('fail' in r) return r.fail;
+      if (r.captured) applyCapture(b, r.captured);
+      return reply(200, bookingDto(b) as unknown as Body);
     }),
   );
   on('POST', '/bookings/([^/]+)/status', (m, body) =>
@@ -1514,13 +1674,14 @@ export function createDemoApi() {
               actor: b.role,
               mode: b.urgent ? 'URGENT' : 'SCHEDULED',
               priceCents: b.serviceCents,
-              now: new Date(),
+              now: new Date(now()),
               scheduledStart: new Date(b.scheduledStart),
               acceptedAt: b.urgent ? new Date(b.urgent.acceptedAt) : undefined,
               enRoute: b.status === 'EN_ROUTE',
               urgentLateFeeCents: categoryOf(b.categorySlug)?.urgent?.lateCancelFeeCents,
             }).feeCents;
       b.cancelledBy = b.role;
+      refundOnCancel(b, b.cancellationFeeCents);
       return move(b, 'CANCELLED', b.role);
     }),
   );
@@ -1826,6 +1987,7 @@ export function createDemoApi() {
     }
     b.cancellationFeeCents = plan.feeCents;
     b.cancelledBy = b.role;
+    for (const p of b.pays ?? []) if (p.status === 'PENDING') p.status = 'EXPIRED';
     addEvent(b, 'CANCELLED', t);
     return reply(200, bookingDto(b) as unknown as Body);
   }
@@ -1863,11 +2025,18 @@ export function createDemoApi() {
     withStaged(m[1], 'CLIENT', (b, md) => {
       if (!CHANGE_OPEN.includes(b.status))
         return fail(409, 'BOOKING_INVALID_TRANSITION', 'Este serviço não aceita pagamentos agora.');
-      const t = now();
-      for (const st of md.stages)
-        if (st.status === 'PENDING_PAYMENT' && (!body.stageId || st.id === body.stageId))
-          payStage(b, st, t);
-      syncStaged(b, md, t);
+      const due = md.stages.filter(
+        (st) => st.status === 'PENDING_PAYMENT' && (!body.stageId || st.id === body.stageId),
+      );
+      if (due.length === 0) return reply(200, bookingDto(b) as unknown as Body);
+      const r = startPayment(
+        b,
+        body,
+        due.reduce((a, st) => a + stageTotal(b, st), 0),
+        due.map((st) => st.id),
+      );
+      if ('fail' in r) return r.fail;
+      if (r.captured) applyCapture(b, r.captured);
       return reply(200, bookingDto(b) as unknown as Body);
     }),
   );

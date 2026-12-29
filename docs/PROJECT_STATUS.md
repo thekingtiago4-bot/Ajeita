@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-12-29. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recorrente e serviços de vários dias) e 7 concluídas._
+_Atualizado em 2026-12-30. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recorrente e serviços de vários dias) e 7 concluídas; Sprint 8 parte 1 (núcleo financeiro em sandbox) concluída._
 
 ## Resumo
 
@@ -10,6 +10,7 @@ _Atualizado em 2026-12-29. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 | 6A — pedidos, propostas e agendamentos   | ✅ concluída    |
 | 6B — chamado urgente (despacho em ondas) | ✅ partes 1 e 2 |
 | 7 — chat, notificações e tempo real      | ✅ concluída    |
+| 8 — pagamentos (sandbox)                 | 🟡 parte 1 de 3 |
 | 6C — recorrência (parte 1)               | ✅ concluída    |
 | 6C — vários dias (parte 2)               | ✅ concluída    |
 | 8 — pagamentos (sandbox)                 | ⏭️ próxima      |
@@ -85,6 +86,24 @@ _Atualizado em 2026-12-29. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
 
+## Sprint 8 parte 1 — núcleo financeiro (2026-12-30, DEC-038)
+
+- **API:** módulo `payments` com `PaymentProvider` + `FakePaymentProvider`; Pix com copia e cola (30 min) confirmado **só por webhook assinado** (HMAC, 5 min de tolerância, duplicado sem efeito); cartão por `cardToken` (só bandeira + 4 últimos no banco); recusa → 402 com mensagem clara.
+- **Razão contábil** de partidas dobradas como fonte do valor retido (por agendamento e por etapa); no banco, gatilho que recusa transação que não fecha em zero e gatilho append-only; CHECKs nos pagamentos.
+- **Liquidação única:** conclusão (ou 48 h sem contestação após a entrega) libera ao profissional (serviço − comissão) e à plataforma (comissão + taxa); cancelamento: taxa inteira ao profissional, resto reembolsado; Pix pago depois de cancelado/vencido é reembolsado na hora. Vários dias: um pagamento pode financiar várias etapas.
+- **App:** escolha Pix/cartão com formulário de cartão tokenizado no aparelho (cartões de teste, dica no sandbox), card do Pix com copiar código, validade e "Simular pagamento do Pix", recibos ("Pago · retido até a conclusão" → "Pago ao profissional"), prazo de liberação automática; o mesmo para pagar etapas. Demonstração (Pages) com o mesmo fluxo.
+- Telas: `docs/screens/payments/01…06`.
+
+## Testes executados (saída real, 2026-12-30, após a Sprint 8 parte 1)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total`.
+- tokens 28 ✓ · shared 117 ✓ (+7 de pagamentos) · API unitários 18 ✓ · **API integração 107 ✓** (+8 em `payments.int.test.ts`, +ledger no cancelamento proporcional) · mobile 68 ✓.
+- Teste de mutação manual: removida a liberação na liquidação → 3 testes de pagamentos falharam; código restaurado.
+- `pnpm audit --prod --audit-level high` → exit 0 (16 vulnerabilidades: 1 baixa, 13 moderadas, 2 altas ignoradas e justificadas em SECURITY.md).
+- `pnpm format:check` → "All matched files use Prettier code style!".
+- Playwright na demonstração local: fluxo de pagamento (recusa → Pix → simulação → conclusão) e fluxo de vários dias com Pix por etapa, sem erros de console.
+- **Falha intermitente observada:** 1 execução de `api:test:integration` falhou sob o turbo (1 arquivo) e **não se repetiu em 9 execuções seguintes** (4 isoladas, 3 pelo turbo, 2 do pipeline completo). O detalhe não foi capturado; fica registrada para investigação (suspeita: teste sensível a tempo sob carga).
+
 ## Testes executados (saída real, 2026-12-29, após a Sprint 6C parte 2)
 
 - `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total` (lint: 0 erros; os 2 avisos antigos de `console` em `apps/api/perf/search.perf.ts`).
@@ -147,7 +166,7 @@ _Atualizado em 2026-12-29. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 - Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS;
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
-- Pagamento é simulado (DEC-028). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
+- Pagamento roda no provedor simulado (DEC-038): sem dinheiro real até o adaptador do provedor em sandbox (parte 3, depende de conta/credenciais autorizadas pelo dono). Urgente ainda é "captura autorizada" sem pré-autorização real; `provider.refund` é chamado dentro da transação (com provedor real vira outbox). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
 - Chamado urgente: sem mapa com ruas dentro do app (precisa de chave de provedor de mapas — autorização) e sem ligação mascarada (provedor pago — autorização); o acompanhamento mostra distância/tempo e abre o app de mapas do celular (DEC-035). Envio de posição só com o app aberto (em segundo plano exige permissão extra do Android — avaliar antes do lançamento). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
@@ -166,8 +185,8 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 8 (pagamentos em sandbox)
+## Próxima tarefa prioritária — Sprint 8 parte 2
 
-1. Pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md` **em sandbox**: Pix dinâmico, cartão tokenizado, webhooks idempotentes, razão de partidas dobradas, escrow por agendamento e por etapa, repasse após confirmação/48 h.
+1. Cartão salvo (token do provedor, reautenticação por OTP), chave Pix de recebimento do profissional, repasse D+2 com mínimo de R$ 20 (conta `PAYOUTS`), tela Ganhos a partir da razão.
 2. Jobs BullMQ (Redis): ondas do urgente, liberação em 48 h (agendamento e etapa), expirações, geração do plano recorrente.
 3. Pendências que dependem de autorização do dono: conta sandbox do provedor (Asaas/Pagar.me), provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), busca INPI do nome.

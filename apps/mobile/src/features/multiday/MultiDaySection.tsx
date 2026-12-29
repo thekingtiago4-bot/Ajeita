@@ -16,6 +16,9 @@ import { View } from 'react-native';
 import { ApiError } from '@/lib/api-client';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Badge, type BadgeTone, Banner, Button, Card, Chip, Icon, Text, TextField } from '@/ui';
+import { PaymentPicker } from '@/features/payments/PaymentPicker';
+import { PixPending } from '@/features/payments/PixPending';
+import { usePaymentInput } from '@/features/payments/usePaymentInput';
 import { Stepper } from './MultiDayEditor';
 import { useStageCommand } from './useMultiDay';
 
@@ -50,8 +53,16 @@ export function MultiDaySection({ b }: { b: BookingDto }) {
   const t = useTheme();
   const md = b.multiDay;
   const cmd = useStageCommand(b.id);
-  const [method, setMethod] = useState<'PIX' | 'CARD'>('PIX');
+  const payInput = usePaymentInput({ onChange: () => cmd.reset() });
+  const [changeMethod, setChangeMethod] = useState(false);
   if (!md) return null;
+  const pixOpen = b.viewerRole === 'CLIENT' && !!b.pendingPayment && !changeMethod;
+  /** One stage, or every unpaid stage when stageId is omitted. */
+  const pay = (stageId?: string) => {
+    const input = payInput.build();
+    if (!input) return;
+    cmd.mutate({ kind: 'pay', ...input, stageId }, { onSuccess: () => setChangeMethod(false) });
+  };
   const isClient = b.viewerRole === 'CLIENT';
   const unpaid = md.stages.filter((s) => s.allowedActions.includes('PAY'));
   const error =
@@ -128,37 +139,33 @@ export function MultiDaySection({ b }: { b: BookingDto }) {
               isClient={isClient}
               busy={cmd.isPending}
               run={(c) => cmd.mutate(c)}
-              method={method}
+              pay={pixOpen || !payInput.ready ? null : pay}
             />
           ))}
         </Card>
       </View>
 
-      {isClient && unpaid.length > 0 ? (
+      {isClient && pixOpen && b.pendingPayment ? (
+        <PixPending
+          payment={b.pendingPayment}
+          bookingId={b.id}
+          onChangeMethod={() => setChangeMethod(true)}
+        />
+      ) : isClient && unpaid.length > 0 ? (
         <View style={{ gap: t.space[3] }}>
-          <Text variant="bodySmStrong">Forma de pagamento</Text>
-          <View style={{ flexDirection: 'row', gap: t.space[2] }}>
-            <Chip label="Pix" selected={method === 'PIX'} onPress={() => setMethod('PIX')} />
-            <Chip
-              label="Cartão de crédito"
-              selected={method === 'CARD'}
-              onPress={() => setMethod('CARD')}
-            />
-          </View>
+          <PaymentPicker state={payInput} />
           {unpaid.length > 1 ? (
             <Button
               label={`Pagar todas as etapas (${formatBRL(md.unpaidCents)})`}
               variant="secondary"
               fullWidth
-              disabled={cmd.isPending}
-              onPress={() => cmd.mutate({ kind: 'pay', method })}
+              disabled={cmd.isPending || !payInput.ready}
+              onPress={() => pay()}
             />
           ) : null}
-          <Banner
-            tone="info"
-            icon="Info"
-            message="Ambiente de testes: o pagamento é simulado e nenhuma cobrança é feita. Cada etapa fica retida até você confirmar."
-          />
+          <Text variant="caption" tone="secondary">
+            Cada etapa fica retida e só é liberada ao profissional quando você confirma a etapa.
+          </Text>
         </View>
       ) : null}
 
@@ -260,14 +267,15 @@ function StageRow({
   isClient,
   busy,
   run,
-  method,
+  pay,
 }: {
   s: StageDto;
   first: boolean;
   isClient: boolean;
   busy: boolean;
   run: Run;
-  method: 'PIX' | 'CARD';
+  /** null while a Pix is open or the card form is incomplete. */
+  pay: ((stageId: string) => void) | null;
 }) {
   const t = useTheme();
   const [disputing, setDisputing] = useState(false);
@@ -307,9 +315,9 @@ function StageRow({
       {has('PAY') ? (
         <Button
           label={`Pagar etapa (${formatBRL(s.totalCents)})`}
-          disabled={busy}
+          disabled={busy || !pay}
           accessibilityLabel={`Pagar etapa ${s.seq}: ${s.title}`}
-          onPress={() => run({ kind: 'pay', method, stageId: s.id })}
+          onPress={() => pay?.(s.id)}
         />
       ) : null}
       {has('START') ? (

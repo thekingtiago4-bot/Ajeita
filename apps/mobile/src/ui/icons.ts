@@ -21,6 +21,9 @@ import { ChatCircleIcon as ChatCircle } from 'phosphor-react-native/src/icons/Ch
 import { CheckIcon as Check } from 'phosphor-react-native/src/icons/Check';
 import { ClipboardTextIcon as ClipboardText } from 'phosphor-react-native/src/icons/ClipboardText';
 import { ClockIcon as Clock } from 'phosphor-react-native/src/icons/Clock';
+import { QrCodeIcon as QrCode } from 'phosphor-react-native/src/icons/QrCode';
+import { CreditCardIcon as CreditCard } from 'phosphor-react-native/src/icons/CreditCard';
+import { CopyIcon as Copy } from 'phosphor-react-native/src/icons/Copy';
 import { CouchIcon as Couch } from 'phosphor-react-native/src/icons/Couch';
 import { CrosshairIcon as Crosshair } from 'phosphor-react-native/src/icons/Crosshair';
 import { CylinderIcon as Cylinder } from 'phosphor-react-native/src/icons/Cylinder';
@@ -87,6 +90,9 @@ export const icons = {
   Check,
   ClipboardText,
   Clock,
+  QrCode,
+  CreditCard,
+  Copy,
   Couch,
   Crosshair,
   Cylinder,
