@@ -4,13 +4,18 @@ import {
   createPackageBookingSchema,
   createProposalSchema,
   createServiceRequestSchema,
+  answerChangeOrderSchema,
+  createChangeOrderSchema,
+  disputeStageSchema,
   payBookingSchema,
+  payStagesSchema,
 } from '@ajeita/shared';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod-validation.pipe.js';
 import { type AuthUser, CurrentUser } from '../auth/decorators.js';
 import { BookingsService } from './bookings.service.js';
 import { RequestsService } from './requests.service.js';
+import { StagesService } from './stages.service.js';
 
 const uuid = () => new ParseUUIDPipe();
 const listQuery = z.object({ as: z.enum(['client', 'pro']).default('client') });
@@ -20,6 +25,7 @@ export class OrdersController {
   constructor(
     private readonly requests: RequestsService,
     private readonly bookings: BookingsService,
+    private readonly stages: StagesService,
   ) {}
 
   // Client — requests
@@ -135,5 +141,90 @@ export class OrdersController {
   @HttpCode(200)
   cancel(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string) {
     return this.bookings.cancel(u.id, id);
+  }
+
+  // Multi-day jobs (PRODUCT §13, DEC-037)
+  @Post('bookings/:id/stages/pay')
+  @HttpCode(200)
+  payStages(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Body(new ZodPipe(payStagesSchema)) body: z.output<typeof payStagesSchema>,
+  ) {
+    return this.stages.pay(u.id, id, body);
+  }
+
+  @Post('bookings/:id/stages/:stageId/start')
+  @HttpCode(200)
+  startStage(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Param('stageId', uuid()) stageId: string,
+  ) {
+    return this.stages.start(u.id, id, stageId);
+  }
+
+  @Post('bookings/:id/stages/:stageId/deliver')
+  @HttpCode(200)
+  deliverStage(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Param('stageId', uuid()) stageId: string,
+  ) {
+    return this.stages.deliver(u.id, id, stageId);
+  }
+
+  @Post('bookings/:id/stages/:stageId/confirm')
+  @HttpCode(200)
+  confirmStage(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Param('stageId', uuid()) stageId: string,
+  ) {
+    return this.stages.confirmStage(u.id, id, stageId);
+  }
+
+  @Post('bookings/:id/stages/:stageId/dispute')
+  @HttpCode(200)
+  disputeStage(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Param('stageId', uuid()) stageId: string,
+    @Body(new ZodPipe(disputeStageSchema)) body: z.output<typeof disputeStageSchema>,
+  ) {
+    return this.stages.dispute(u.id, id, stageId, body);
+  }
+
+  @Post('bookings/:id/check-in')
+  @HttpCode(200)
+  checkIn(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string) {
+    return this.stages.checkIn(u.id, id);
+  }
+
+  @Post('bookings/:id/check-out')
+  @HttpCode(200)
+  checkOut(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string) {
+    return this.stages.checkOut(u.id, id);
+  }
+
+  @Post('bookings/:id/change-orders')
+  @HttpCode(200)
+  proposeChange(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Body(new ZodPipe(createChangeOrderSchema)) body: z.output<typeof createChangeOrderSchema>,
+  ) {
+    return this.stages.proposeChange(u.id, id, body);
+  }
+
+  @Post('bookings/:id/change-orders/:changeId/answer')
+  @HttpCode(200)
+  answerChange(
+    @CurrentUser() u: AuthUser,
+    @Param('id', uuid()) id: string,
+    @Param('changeId', uuid()) changeId: string,
+    @Body(new ZodPipe(answerChangeOrderSchema)) body: z.output<typeof answerChangeOrderSchema>,
+  ) {
+    return this.stages.answerChange(u.id, id, changeId, body);
   }
 }

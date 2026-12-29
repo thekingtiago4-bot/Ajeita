@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { multiDayProposalSchema, type MultiDayDto, type ProposalStagesDto } from './multiday.js';
 import { type BookingStatus } from './booking-state.js';
 import { type PriceBreakdown } from './pricing.js';
 
@@ -39,6 +40,8 @@ export const createProposalSchema = z.object({
   priceCents: z.number().int().min(1000, 'Valor mínimo de R$ 10.').max(10_000_000),
   proposedStart: isoDateTime,
   message: z.string().trim().max(600).optional(),
+  /** Several days and/or stages (PRODUCT §13, DEC-037). Omit for a one-day job. */
+  multiDay: multiDayProposalSchema.optional(),
 });
 export type CreateProposalInput = z.input<typeof createProposalSchema>;
 
@@ -67,6 +70,8 @@ export interface ProposalDto {
   message: string | null;
   expiresAt: string;
   createdAt: string;
+  /** Work days and stages; null for a one-day job. */
+  multiDay: ProposalStagesDto | null;
   /** Chat with this professional about the request. */
   conversationId: string | null;
   professional: {
@@ -158,6 +163,8 @@ export interface BookingDto {
   recurring: { planId: string; label: string } | null;
   /** Client may turn this completed booking into a recurring plan. */
   canMakeRecurring: boolean;
+  /** Multi-day job with stages (DEC-037); null for a regular booking. */
+  multiDay: MultiDayDto | null;
   viewerRole: 'CLIENT' | 'PROFESSIONAL';
   allowedActions: BookingAction[];
   cancellationFeeCents: number | null;

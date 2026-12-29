@@ -433,6 +433,9 @@ model Proposal {
   priceCents     Int            @map("price_cents")
   proposedStart  DateTime       @map("proposed_start") @db.Timestamptz(3)
   message        String?
+  /// Multi-day job (DEC-037): work days and optional stages [{title, priceCents, days}].
+  workDays       Int            @default(1) @map("work_days")
+  stages         Json?
   status         ProposalStatus @default(SENT)
   expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -498,6 +501,8 @@ model Booking {
   trackingStartM       Int?                                   @map("tracking_start_m")
   /// Occurrence of a recurring plan (DEC-036).
   recurringPlanId      String?                                @map("recurring_plan_id") @db.Uuid
+  /// Multi-day job (DEC-037): planned work days; null = regular one-visit booking.
+  workDays             Int?                                   @map("work_days")
   createdAt            DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -516,12 +521,99 @@ model Booking {
   conversations Conversation[]
   recurringPlan RecurringPlan?      @relation("PlanOccurrences", fields: [recurringPlanId], references: [id])
   planFromThis  RecurringPlan?      @relation("PlanSource")
+  stages        BookingStage[]
+  sessions      WorkSession[]
+  changeOrders  ChangeOrder[]
 
   @@unique([recurringPlanId, scheduledStart])
   @@index([professionalId, scheduledStart])
   @@index([clientId, createdAt(sort: Desc)])
   @@index([status])
   @@map("bookings")
+}
+
+enum StageStatus {
+  PENDING_PAYMENT
+  PAID
+  IN_PROGRESS
+  AWAITING_CONFIRMATION
+  COMPLETED
+  DISPUTED
+  REFUNDED
+  CANCELLED
+}
+
+enum ChangeOrderStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+}
+
+/// Stage ("etapa") of a multi-day booking (PRODUCT §13, DEC-037): paid before it starts, held until confirmed.
+model BookingStage {
+  id                   String      @id @default(uuid()) @db.Uuid
+  bookingId            String      @map("booking_id") @db.Uuid
+  seq                  Int
+  title                String
+  days                 Int
+  priceCents           Int         @map("price_cents")
+  clientFeeCents       Int         @map("client_fee_cents")
+  commissionCents      Int         @map("commission_cents")
+  status               StageStatus @default(PENDING_PAYMENT)
+  changeOrderId        String?     @unique @map("change_order_id") @db.Uuid
+  paidAt               DateTime?   @map("paid_at") @db.Timestamptz(3)
+  startedAt            DateTime?   @map("started_at") @db.Timestamptz(3)
+  deliveredAt          DateTime?   @map("delivered_at") @db.Timestamptz(3)
+  completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
+  refundedCents        Int         @default(0) @map("refunded_cents")
+  cancellationFeeCents Int?        @map("cancellation_fee_cents")
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking     Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  changeOrder ChangeOrder?  @relation("ChangeOrderStage", fields: [changeOrderId], references: [id])
+  payments    Payment[]
+  disputes    Dispute[]
+  reductions  ChangeOrder[] @relation("ChangeOrderTarget")
+
+  @@unique([bookingId, seq])
+  @@index([status, deliveredAt])
+  @@map("booking_stages")
+}
+
+/// One work day of a multi-day booking: check-in / check-out by the professional.
+model WorkSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  bookingId  String    @map("booking_id") @db.Uuid
+  /// São Paulo date of the work day.
+  day        DateTime  @db.Date
+  checkInAt  DateTime  @map("check_in_at") @db.Timestamptz(3)
+  checkOutAt DateTime? @map("check_out_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, day])
+  @@map("work_sessions")
+}
+
+/// Change order ("aditivo"): the client approves more scope (new stage) or less (cheaper stage).
+model ChangeOrder {
+  id            String            @id @default(uuid()) @db.Uuid
+  bookingId     String            @map("booking_id") @db.Uuid
+  description   String
+  deltaCents    Int               @map("delta_cents")
+  extraDays     Int               @default(0) @map("extra_days")
+  targetStageId String?           @map("target_stage_id") @db.Uuid
+  status        ChangeOrderStatus @default(PROPOSED)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  answeredAt    DateTime?         @map("answered_at") @db.Timestamptz(3)
+
+  booking     Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  targetStage BookingStage? @relation("ChangeOrderTarget", fields: [targetStageId], references: [id])
+  stage       BookingStage? @relation("ChangeOrderStage")
+
+  @@index([bookingId, status])
+  @@map("change_orders")
 }
 
 enum RecurringFrequency {
@@ -717,10 +809,13 @@ model Payment {
   refundedCents     Int           @default(0) @map("refunded_cents")
   status            PaymentStatus @default(PENDING)
   idempotencyKey    String        @unique @map("idempotency_key")
+  /// Multi-day job: the stage this payment funds (DEC-037).
+  stageId           String?       @map("stage_id") @db.Uuid
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id])
+  booking Booking       @relation(fields: [bookingId], references: [id])
+  stage   BookingStage? @relation(fields: [stageId], references: [id])
 
   @@index([bookingId])
   @@map("payments")
@@ -805,6 +900,8 @@ enum DisputeStatus {
 model Dispute {
   id           String        @id @default(uuid()) @db.Uuid
   bookingId    String        @map("booking_id") @db.Uuid
+  /// Stage disputed (multi-day job) — the rest of the job goes on (DEC-037).
+  stageId      String?       @map("stage_id") @db.Uuid
   openedById   String        @map("opened_by_id") @db.Uuid
   reason       String
   description  String
@@ -815,7 +912,8 @@ model Dispute {
   resolvedAt   DateTime?     @map("resolved_at") @db.Timestamptz(3)
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id])
+  booking Booking       @relation(fields: [bookingId], references: [id])
+  stage   BookingStage? @relation(fields: [stageId], references: [id])
 
   @@index([status])
   @@map("disputes")

@@ -73,6 +73,11 @@ export const NOTIFICATION_TYPES = [
   'RECURRING_OCCURRENCE_CREATED',
   'RECURRING_DATE_UNAVAILABLE',
   'RECURRING_PLAN_CHANGED',
+  'STAGE_PAID',
+  'STAGE_DELIVERED',
+  'STAGE_DISPUTED',
+  'CHANGE_ORDER_PROPOSED',
+  'CHANGE_ORDER_ANSWERED',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -140,7 +145,12 @@ type CopyInput =
       by: 'cliente' | 'profissional';
       change: 'PAUSED' | 'RESUMED' | 'CANCELLED';
       title: string;
-    };
+    }
+  | { type: 'STAGE_PAID'; clientName: string; stage: string; all: boolean }
+  | { type: 'STAGE_DELIVERED'; proName: string; stage: string }
+  | { type: 'STAGE_DISPUTED'; clientName: string; stage: string }
+  | { type: 'CHANGE_ORDER_PROPOSED'; proName: string; deltaCents: number; extraDays: number }
+  | { type: 'CHANGE_ORDER_ANSWERED'; clientName: string; approved: boolean };
 
 /** Single source of truth for notification copy (pt-BR), shared by push and the in-app center. */
 export function notificationCopy(input: CopyInput): { title: string; body: string } {
@@ -236,6 +246,42 @@ export function notificationCopy(input: CopyInput): { title: string; body: strin
         input.change === 'PAUSED' ? 'pausou' : input.change === 'RESUMED' ? 'retomou' : 'encerrou';
       return { title: 'Plano atualizado', body: `O ${input.by} ${what} o plano “${input.title}”.` };
     }
+    case 'STAGE_PAID':
+      return {
+        title: input.all ? 'Serviço pago' : `Etapa paga: ${input.stage}`,
+        body: `${input.clientName} pagou${input.all ? ' as etapas' : ''}. O valor fica retido e é liberado quando cada etapa for confirmada.`,
+      };
+    case 'STAGE_DELIVERED':
+      return {
+        title: `Etapa entregue: ${input.stage}`,
+        body: `${input.proName} concluiu esta etapa. Confirme para liberar o pagamento ou conteste em até 48 h.`,
+      };
+    case 'STAGE_DISPUTED':
+      return {
+        title: `Etapa contestada: ${input.stage}`,
+        body: `${input.clientName} contestou esta etapa. O suporte vai analisar; o restante do serviço continua.`,
+      };
+    case 'CHANGE_ORDER_PROPOSED': {
+      const value =
+        input.deltaCents > 0
+          ? `+${formatBRL(input.deltaCents)}`
+          : `−${formatBRL(-input.deltaCents)}`;
+      const days =
+        input.extraDays > 0
+          ? ` e +${input.extraDays} ${input.extraDays === 1 ? 'dia' : 'dias'}`
+          : '';
+      return {
+        title: 'Aditivo para aprovar',
+        body: `${input.proName} propôs uma mudança: ${value}${days}. Nada muda sem a sua aprovação.`,
+      };
+    }
+    case 'CHANGE_ORDER_ANSWERED':
+      return {
+        title: input.approved ? 'Aditivo aprovado' : 'Aditivo recusado',
+        body: input.approved
+          ? `${input.clientName} aprovou a mudança.`
+          : `${input.clientName} recusou a mudança. O combinado continua o mesmo.`,
+      };
     case 'MESSAGE_RECEIVED': {
       const preview = input.preview.length > 80 ? `${input.preview.slice(0, 79)}…` : input.preview;
       return { title: input.from, body: preview };

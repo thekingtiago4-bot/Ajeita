@@ -8,6 +8,11 @@ import {
   type BookingStatus,
   calculateCancellationFee,
   calculatePrice,
+  cancelStages,
+  canCancelStaged,
+  isLiveStage,
+  STAGE_AUTO_RELEASE_MS,
+  type StageInput,
   createPackageBookingSchema,
   DEFAULT_FEE_POLICY,
   fitsAvailability,
@@ -24,6 +29,7 @@ import { ConversationsService } from '../conversations/conversations.service.js'
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { toMultiDayDto } from './multiday.mapper.js';
 import { approvedProfessional } from './pro-guard.js';
 
 type Tx = Prisma.TransactionClient;
@@ -70,6 +76,13 @@ export function urgentAnswers(answers: unknown): UrgentAnswers['urgent'] | null 
 
 const notFound = () =>
   new AppError('BOOKING_NOT_FOUND', 'Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+/** Multi-day bookings move by stage (DEC-037): the one-visit endpoints refuse them. */
+export const stagedOnly = () =>
+  new AppError(
+    'STAGED_BOOKING',
+    'Este serviço é feito por etapas: use as ações de cada etapa.',
+    HttpStatus.CONFLICT,
+  );
 /** Statuses in which the professional may see the full address (paid and not finished). */
 const ADDRESS_VISIBLE_TO_PRO: BookingStatus[] = [
   'CONFIRMED',
@@ -305,7 +318,7 @@ export class BookingsService {
     return this.get(clientId, id);
   }
 
-  private async load(id: string) {
+  async load(id: string) {
     return this.prisma.db.booking.findUnique({
       where: { id },
       select: {
@@ -327,6 +340,46 @@ export class BookingsService {
         priceChangeReason: true,
         addressId: true,
         professionalId: true,
+        workDays: true,
+        stages: {
+          orderBy: { seq: 'asc' },
+          select: {
+            id: true,
+            seq: true,
+            title: true,
+            days: true,
+            priceCents: true,
+            clientFeeCents: true,
+            commissionCents: true,
+            status: true,
+            changeOrderId: true,
+            paidAt: true,
+            startedAt: true,
+            deliveredAt: true,
+            refundedCents: true,
+          },
+        },
+        payments: {
+          where: { stageId: { not: null } },
+          select: { amountCents: true, refundedCents: true },
+        },
+        sessions: {
+          orderBy: { day: 'asc' },
+          select: { day: true, checkInAt: true, checkOutAt: true },
+        },
+        changeOrders: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            status: true,
+            description: true,
+            deltaCents: true,
+            extraDays: true,
+            createdAt: true,
+            answeredAt: true,
+            targetStage: { select: { title: true } },
+          },
+        },
         recurringPlan: { select: { id: true, title: true, frequency: true, anchorAt: true } },
         planFromThis: { select: { id: true } },
         category: { select: { slug: true, name: true, icon: true, lateCancelFeeCents: true } },
@@ -357,7 +410,7 @@ export class BookingsService {
     });
   }
 
-  private roleOf(
+  roleOf(
     b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
     userId: string,
   ): 'CLIENT' | 'PROFESSIONAL' {
@@ -372,6 +425,8 @@ export class BookingsService {
     role: 'CLIENT' | 'PROFESSIONAL',
   ): BookingAction[] {
     const base = bookingActionsFor(b.status, role);
+    // Multi-day: payment, progress and confirmation happen per stage; cancel stays here.
+    if (b.workDays !== null) return canCancelStaged(b.status) ? ['CANCEL'] : [];
     if (b.mode !== 'URGENT') return base;
     const pending = b.priceChangeCents !== null;
     if (role === 'CLIENT') return pending ? [...base, 'ANSWER_PRICE'] : base;
@@ -384,6 +439,7 @@ export class BookingsService {
     b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
   ): Promise<boolean> {
     if (b.status !== 'COMPLETED' || b.mode !== 'SCHEDULED' || !b.addressId) return false;
+    if (b.workDays !== null) return false; // a multi-day job is not a routine visit
     if (b.recurringPlan || b.planFromThis) return false;
     const open = await this.prisma.db.recurringPlan.count({
       where: {
@@ -397,6 +453,7 @@ export class BookingsService {
   }
 
   async get(userId: string, id: string): Promise<BookingDto> {
+    await this.releaseDue(id);
     const b = await this.load(id);
     if (!b) throw notFound();
     const role = this.roleOf(b, userId);
@@ -452,6 +509,20 @@ export class BookingsService {
           }
         : null,
       canMakeRecurring: role === 'CLIENT' && (await this.canMakeRecurring(b)),
+      multiDay:
+        b.workDays !== null
+          ? toMultiDayDto(
+              {
+                status: b.status,
+                workDays: b.workDays,
+                stages: b.stages,
+                sessions: b.sessions,
+                changeOrders: b.changeOrders,
+                payments: b.payments,
+              },
+              role,
+            )
+          : null,
       viewerRole: role,
       allowedActions: this.actionsFor(b, role),
       cancellationFeeCents: b.cancellationFeeCents,
@@ -487,9 +558,13 @@ export class BookingsService {
     actor: BookingActor,
     actorId: string | null,
     data: Prisma.BookingUpdateManyMutationInput = {},
+    rule: 'state-machine' | 'staged-cancel' = 'state-machine',
   ): Promise<void> {
     try {
-      assertTransition(from, to, actor);
+      if (rule === 'staged-cancel') {
+        if (to !== 'CANCELLED' || !canCancelStaged(from))
+          throw new InvalidTransitionError(from, to, actor);
+      } else assertTransition(from, to, actor);
     } catch (e) {
       if (e instanceof InvalidTransitionError) {
         throw new AppError(
@@ -577,6 +652,7 @@ export class BookingsService {
   async pay(userId: string, id: string, method: 'PIX' | 'CARD'): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
+    if (b.workDays !== null) throw stagedOnly();
     if (b.status !== 'PENDING_PAYMENT') {
       if (b.status === 'CONFIRMED') return this.get(userId, id); // repeated tap: idempotent
       throw new AppError(
@@ -611,6 +687,7 @@ export class BookingsService {
   ): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b || this.roleOf(b, userId) !== 'PROFESSIONAL') throw notFound();
+    if (b.workDays !== null) throw stagedOnly();
     if (to === 'AWAITING_CONFIRMATION' && b.priceChangeCents !== null)
       throw new AppError(
         'PRICE_APPROVAL_PENDING',
@@ -632,6 +709,7 @@ export class BookingsService {
   async confirm(userId: string, id: string): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
+    if (b.workDays !== null) throw stagedOnly();
     await this.prisma.db.$transaction(async (tx) => {
       await this.transition(tx, id, b.status, 'COMPLETED', 'CLIENT', userId, {
         completedAt: new Date(),
@@ -649,6 +727,7 @@ export class BookingsService {
     const b = await this.load(id);
     if (!b) throw notFound();
     const role = this.roleOf(b, userId);
+    if (b.workDays !== null) return this.cancelStaged(userId, role, b);
     const unpaid = b.status === 'PENDING_PAYMENT';
     const fee = unpaid
       ? 0
@@ -670,5 +749,214 @@ export class BookingsService {
     );
     await this.announce(id, 'CANCELLED', role);
     return this.get(userId, id);
+  }
+
+  // ───── Multi-day jobs (PRODUCT §13, DEC-037) ─────
+
+  /** Creates the stages of an accepted multi-day proposal; booking totals become their sum. */
+  async attachStages(
+    tx: Tx,
+    id: string,
+    workDays: number,
+    stages: StageInput[],
+    opts: { proPlan: boolean },
+  ): Promise<void> {
+    const booking = await tx.booking.findUniqueOrThrow({
+      where: { id },
+      select: { category: { select: { commissionBps: true } } },
+    });
+    const policy = { ...DEFAULT_FEE_POLICY, commissionBps: booking.category.commissionBps };
+    await tx.bookingStage.createMany({
+      data: stages.map((s, i) => {
+        const p = calculatePrice(s.priceCents, policy, opts);
+        return {
+          bookingId: id,
+          seq: i + 1,
+          title: s.title,
+          days: s.days,
+          priceCents: p.serviceCents,
+          clientFeeCents: p.clientFeeCents,
+          commissionCents: p.commissionCents,
+        };
+      }),
+    });
+    await tx.booking.update({ where: { id }, data: { workDays } });
+    await this.recomputeTotals(tx, id);
+  }
+
+  /** Booking price = sum of its stages (changes with change orders). */
+  async recomputeTotals(tx: Tx, id: string): Promise<void> {
+    const sum = await tx.bookingStage.aggregate({
+      where: { bookingId: id },
+      _sum: { priceCents: true, clientFeeCents: true, commissionCents: true },
+    });
+    await tx.booking.update({
+      where: { id },
+      data: {
+        priceCents: sum._sum.priceCents ?? 0,
+        clientFeeCents: sum._sum.clientFeeCents ?? 0,
+        commissionCents: sum._sum.commissionCents ?? 0,
+      },
+    });
+  }
+
+  /**
+   * Moves the booking along with its stages: first stage paid → CONFIRMED; work started →
+   * IN_PROGRESS; nothing left to pay or do → AWAITING_CONFIRMATION; every stage completed →
+   * COMPLETED. A disputed stage keeps the booking open without blocking other stages.
+   */
+  async syncStaged(
+    tx: Tx,
+    id: string,
+    actor: BookingActor,
+    actorId: string | null,
+  ): Promise<BookingStatus> {
+    const b = await tx.booking.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, professionalId: true, stages: { select: { status: true } } },
+    });
+    const live = b.stages.filter(isLiveStage);
+    let status = b.status;
+    const step = async (
+      to: BookingStatus,
+      by: BookingActor,
+      data: Prisma.BookingUpdateManyMutationInput = {},
+    ) => {
+      await this.transition(tx, id, status, to, by, by === actor ? actorId : null, data);
+      status = to;
+    };
+    if (
+      status === 'PENDING_PAYMENT' &&
+      b.stages.some((s) => s.status !== 'PENDING_PAYMENT' && s.status !== 'CANCELLED')
+    )
+      await step('CONFIRMED', 'SYSTEM', { acceptedAt: new Date() });
+    if (
+      status === 'CONFIRMED' &&
+      live.some((s) => s.status !== 'PENDING_PAYMENT' && s.status !== 'PAID')
+    )
+      await step('IN_PROGRESS', 'PROFESSIONAL');
+    if (
+      status === 'IN_PROGRESS' &&
+      live.length > 0 &&
+      live.every(
+        (s) =>
+          s.status === 'AWAITING_CONFIRMATION' ||
+          s.status === 'COMPLETED' ||
+          s.status === 'DISPUTED',
+      )
+    )
+      await step('AWAITING_CONFIRMATION', 'PROFESSIONAL');
+    if (status === 'AWAITING_CONFIRMATION' && live.every((s) => s.status === 'COMPLETED')) {
+      await step('COMPLETED', actor === 'CLIENT' ? 'CLIENT' : 'SYSTEM', {
+        completedAt: new Date(),
+      });
+      await tx.professionalProfile.update({
+        where: { id: b.professionalId },
+        data: { completedJobs: { increment: 1 } },
+      });
+    }
+    return status;
+  }
+
+  /** Delivered stages without a dispute for 48 h are released (evaluated on read, like other expirations). */
+  async releaseDue(id: string): Promise<void> {
+    const cutoff = new Date(Date.now() - STAGE_AUTO_RELEASE_MS);
+    const due = await this.prisma.db.bookingStage.count({
+      where: { bookingId: id, status: 'AWAITING_CONFIRMATION', deliveredAt: { lte: cutoff } },
+    });
+    if (due === 0) return;
+    let to: BookingStatus | null = null;
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + id}))`;
+      const res = await tx.bookingStage.updateMany({
+        where: { bookingId: id, status: 'AWAITING_CONFIRMATION', deliveredAt: { lte: cutoff } },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      });
+      if (res.count > 0) to = await this.syncStaged(tx, id, 'SYSTEM', null);
+    });
+    if (to === 'COMPLETED') await this.announce(id, 'COMPLETED', 'SYSTEM');
+  }
+
+  /** Proportional cancellation of a multi-day job (PRODUCT §13). */
+  private async cancelStaged(
+    userId: string,
+    role: 'CLIENT' | 'PROFESSIONAL',
+    b: NonNullable<Awaited<ReturnType<BookingsService['load']>>>,
+  ): Promise<BookingDto> {
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + b.id}))`;
+      const fresh = await tx.booking.findUniqueOrThrow({
+        where: { id: b.id },
+        select: {
+          status: true,
+          scheduledStart: true,
+          stages: {
+            select: {
+              id: true,
+              status: true,
+              priceCents: true,
+              clientFeeCents: true,
+              startedAt: true,
+              refundedCents: true,
+            },
+          },
+        },
+      });
+      const plan = cancelStages({
+        stages: fresh.stages.map((s) => ({
+          id: s.id,
+          status: s.status,
+          priceCents: s.priceCents,
+          totalCents: s.priceCents + s.clientFeeCents - s.refundedCents,
+          startedAt: s.startedAt,
+        })),
+        actor: role,
+        now: new Date(),
+        scheduledStart: fresh.scheduledStart ?? new Date(),
+      });
+      await this.transition(
+        tx,
+        b.id,
+        fresh.status,
+        'CANCELLED',
+        role,
+        userId,
+        { cancelledBy: role, cancellationFeeCents: plan.feeCents },
+        'staged-cancel',
+      );
+      for (const s of plan.stages) {
+        const before = fresh.stages.find((x) => x.id === s.id);
+        if (!before || before.status === s.to) continue;
+        await tx.bookingStage.update({
+          where: { id: s.id },
+          data: {
+            status: s.to,
+            ...(s.to === 'COMPLETED' ? { completedAt: new Date() } : {}),
+            ...(s.to === 'REFUNDED'
+              ? { refundedCents: { increment: s.refundCents }, cancellationFeeCents: s.feeCents }
+              : {}),
+          },
+        });
+        if (s.refundCents > 0) await this.refundStagePayment(tx, s.id, s.refundCents);
+      }
+    });
+    await this.announce(b.id, 'CANCELLED', role);
+    return this.get(userId, b.id);
+  }
+
+  /** Sandbox refund (DEC-028) recorded on the stage's captured payment. */
+  async refundStagePayment(tx: Tx, stageId: string, cents: number): Promise<void> {
+    const pay = await tx.payment.findFirst({
+      where: { stageId, status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED'] } },
+    });
+    if (!pay) return;
+    const refunded = Math.min(pay.amountCents, pay.refundedCents + cents);
+    await tx.payment.update({
+      where: { id: pay.id },
+      data: {
+        refundedCents: refunded,
+        status: refunded >= pay.amountCents ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+      },
+    });
   }
 }

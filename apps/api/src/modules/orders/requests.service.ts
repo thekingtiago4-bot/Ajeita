@@ -6,6 +6,9 @@ import {
   createServiceRequestSchema,
   MAX_PROPOSALS_PER_REQUEST,
   MIN_LEAD_TIME_MS,
+  multiDaySummary,
+  planStages,
+  stagesFromJson,
   type OpportunityDto,
   PROPOSAL_TTL_MS,
   type ProposalDto,
@@ -152,6 +155,8 @@ export class RequestsService {
             priceCents: true,
             proposedStart: true,
             message: true,
+            workDays: true,
+            stages: true,
             expiresAt: true,
             createdAt: true,
             professional: {
@@ -181,6 +186,10 @@ export class RequestsService {
       message: p.message,
       expiresAt: p.expiresAt.toISOString(),
       createdAt: p.createdAt.toISOString(),
+      multiDay: (() => {
+        const stages = stagesFromJson(p.stages);
+        return p.workDays > 1 || stages ? { workDays: p.workDays, stages: stages ?? [] } : null;
+      })(),
       conversationId:
         r.conversations.find((c) => c.professionalId === p.professional.userId)?.id ?? null,
       professional: {
@@ -252,6 +261,8 @@ export class RequestsService {
           proposedStart: true,
           professionalId: true,
           requestId: true,
+          workDays: true,
+          stages: true,
           request: { select: { clientId: true, categoryId: true, addressId: true, title: true } },
           professional: { select: { status: true, proPlanUntil: true, userId: true } },
         },
@@ -305,6 +316,14 @@ export class RequestsService {
         serviceCents: p.priceCents,
         proPlan: !!p.professional.proPlanUntil && p.professional.proPlanUntil > new Date(),
       });
+      const planned = planStages(p.priceCents, {
+        workDays: p.workDays,
+        stages: stagesFromJson(p.stages) ?? undefined,
+      });
+      if (planned.ok && planned.stages)
+        await this.bookings.attachStages(tx, bookingId, p.workDays, planned.stages, {
+          proPlan: !!p.professional.proPlanUntil && p.professional.proPlanUntil > new Date(),
+        });
       return { bookingId, proUserId: p.professional.userId, title: p.request.title };
     });
     const client = await db.user.findUnique({ where: { id: clientId }, select: { name: true } });
@@ -420,6 +439,8 @@ export class RequestsService {
         'Você já enviou uma proposta para este pedido.',
         HttpStatus.CONFLICT,
       );
+    const planned = planStages(input.priceCents, input.multiDay);
+    if (!planned.ok) throw new AppError(planned.code, planned.message, HttpStatus.BAD_REQUEST);
     const start = Date.parse(input.proposedStart);
     if (start < Date.now() + MIN_LEAD_TIME_MS) {
       throw new AppError(
@@ -455,6 +476,8 @@ export class RequestsService {
             priceCents: input.priceCents,
             proposedStart: new Date(start),
             message: input.message ?? null,
+            workDays: planned.stages ? (input.multiDay?.workDays ?? 1) : 1,
+            stages: planned.stages ?? Prisma.DbNull,
             expiresAt: new Date(Date.now() + PROPOSAL_TTL_MS),
           },
         });
@@ -487,7 +510,11 @@ export class RequestsService {
     const convId = await this.conversations.ensureForRequest(requestId, req.clientId, userId);
     await this.conversations.system(
       convId,
-      `Proposta enviada: ${formatBRL(input.priceCents)} · ${formatSaoPaulo(input.proposedStart)}`,
+      `Proposta enviada: ${formatBRL(input.priceCents)} · ${formatSaoPaulo(input.proposedStart)}${
+        planned.stages
+          ? ` · ${multiDaySummary(input.multiDay?.workDays ?? 1, planned.stages.length)}`
+          : ''
+      }`,
     );
     this.realtime.emitToUser(req.clientId, 'request.updated', { requestId });
     await this.notifications.notify(
