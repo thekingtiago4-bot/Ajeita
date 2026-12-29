@@ -189,14 +189,14 @@ describe('requests, proposals and bookings (integration)', () => {
       await api()
         .post(`/v1/bookings/${bookingId}/pay`)
         .set('Authorization', client.auth)
-        .send({ method: 'PIX' })
+        .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
         .expect(200)
     ).body as BookingDto;
     expect(booking.status).toBe('CONFIRMED');
     await api()
       .post(`/v1/bookings/${bookingId}/pay`)
       .set('Authorization', client.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200); // idempotent
     expect(await db().payment.count({ where: { bookingId } })).toBe(1);
     expect(
@@ -308,7 +308,7 @@ describe('requests, proposals and bookings (integration)', () => {
     await api()
       .post(`/v1/bookings/${bookingId}/pay`)
       .set('Authorization', client.auth)
-      .send({ method: 'CARD' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     // Move the start to 1h from now: late cancellation (20%, min R$ 15).
     await db().booking.update({
@@ -348,7 +348,7 @@ describe('requests, proposals and bookings (integration)', () => {
         await api()
           .post(`/v1/bookings/${bookingId}/pay`)
           .set('Authorization', client.auth)
-          .send({ method: 'PIX' })
+          .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
           .expect(200);
       const auth = who === 'pro' ? a.auth : client.auth;
       const res = (
@@ -439,7 +439,7 @@ describe('requests, proposals and bookings (integration)', () => {
       await api()
         .post(`/v1/bookings/${bookingId}/${action}`)
         .set('Authorization', stranger.auth)
-        .send({ method: 'PIX' })
+        .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
         .expect(404);
     }
     expect((await api().get('/v1/bookings').set('Authorization', stranger.auth)).body).toEqual([]);

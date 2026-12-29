@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paymentMethodSchema, type PaymentDto } from './payments.js';
 import { multiDayProposalSchema, type MultiDayDto, type ProposalStagesDto } from './multiday.js';
 import { type BookingStatus } from './booking-state.js';
 import { type PriceBreakdown } from './pricing.js';
@@ -52,7 +53,8 @@ export const createPackageBookingSchema = z.object({
 });
 export type CreatePackageBookingInput = z.input<typeof createPackageBookingSchema>;
 
-export const payBookingSchema = z.object({ method: z.enum(['PIX', 'CARD']) });
+/** Pix → an open QR code (confirmed by webhook); card → charged now with the app's token. */
+export const payBookingSchema = paymentMethodSchema;
 
 export const PRO_STATUS_ACTIONS = ['EN_ROUTE', 'IN_PROGRESS', 'AWAITING_CONFIRMATION'] as const;
 export const bookingStatusSchema = z.object({ to: z.enum(PRO_STATUS_ACTIONS) });
@@ -165,6 +167,12 @@ export interface BookingDto {
   canMakeRecurring: boolean;
   /** Multi-day job with stages (DEC-037); null for a regular booking. */
   multiDay: MultiDayDto | null;
+  /** Open Pix charge waiting to be paid (booking or stages), or null. */
+  pendingPayment: PaymentDto | null;
+  /** Client: payments made for this booking (receipts). */
+  payments: PaymentDto[];
+  /** One-visit booking delivered: released to the professional at this time if nobody answers. */
+  autoReleaseAt: string | null;
   viewerRole: 'CLIENT' | 'PROFESSIONAL';
   allowedActions: BookingAction[];
   cancellationFeeCents: number | null;

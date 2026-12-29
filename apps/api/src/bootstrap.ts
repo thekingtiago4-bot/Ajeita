@@ -22,7 +22,7 @@ export function configureApp(app: INestApplication, env: Env): INestApplication 
 }
 
 export async function createApp(env: Env): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule.forRoot(env), { bufferLogs: true });
+  const app = await NestFactory.create(AppModule.forRoot(env), { bufferLogs: true, rawBody: true });
   app.useLogger(app.get(Logger));
   return configureApp(app, env);
 }

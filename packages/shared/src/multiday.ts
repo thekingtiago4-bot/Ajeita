@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CARD_TOKEN_REQUIRED, needsCardToken, paymentMethodFields } from './payments.js';
 import { type BookingStatus } from './booking-state.js';
 import { calculateCancellationFee } from './cancellation.js';
 
@@ -226,11 +227,13 @@ export const answerChangeOrderSchema = z.object({ approve: z.boolean() });
 export const disputeStageSchema = z.object({
   reason: z.string().trim().min(10, 'Conte o que aconteceu (mínimo 10 letras).').max(600),
 });
-export const payStagesSchema = z.object({
-  method: z.enum(['PIX', 'CARD']),
-  /** Omit to pay every unpaid stage at once. */
-  stageId: z.uuid().optional(),
-});
+export const payStagesSchema = z
+  .object({
+    ...paymentMethodFields,
+    /** Omit to pay every unpaid stage at once. */
+    stageId: z.uuid().optional(),
+  })
+  .refine(needsCardToken, CARD_TOKEN_REQUIRED);
 
 /** A cheaper stage must not have started and must stay at or above the minimum. */
 export function canReduceStage(

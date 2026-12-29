@@ -118,7 +118,7 @@ export class OrdersController {
     @Param('id', uuid()) id: string,
     @Body(new ZodPipe(payBookingSchema)) body: z.output<typeof payBookingSchema>,
   ) {
-    return this.bookings.pay(u.id, id, body.method);
+    return this.bookings.pay(u.id, id, body);
   }
 
   @Post('bookings/:id/status')

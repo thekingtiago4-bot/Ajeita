@@ -38,6 +38,12 @@ const envSchema = z
     OTP_WINDOW_SEC: z.coerce.number().int().min(60).default(600),
     OTP_RESEND_COOLDOWN_SEC: z.coerce.number().int().min(0).default(60),
     SMS_PROVIDER: z.enum(['fake']).default('fake'),
+    /** fake = simulated provider (dev/test/demo, DEC-038). Real adapters come with the contract. */
+    PAYMENT_PROVIDER: z.enum(['fake']).default('fake'),
+    /** HMAC key for provider webhooks (the fake provider signs with it too). */
+    PAYMENT_WEBHOOK_SECRET: secret('PAYMENT_WEBHOOK_SECRET').default(
+      'dev-only-payment-webhook-secret-0123456789',
+    ),
     /** fake = in-memory (dev/test); expo = Expo push service (no secret). */
     PUSH_PROVIDER: z.enum(['fake', 'expo']).default('fake'),
     /** 32 bytes, base64. Encrypts CPF and other sensitive fields (AES-256-GCM). */
@@ -79,7 +85,12 @@ const envSchema = z
         message: 'local storage is not allowed in production',
       });
     }
-    for (const key of ['JWT_ACCESS_SECRET', 'OTP_PEPPER', 'DOCUMENT_HASH_KEY'] as const) {
+    for (const key of [
+      'JWT_ACCESS_SECRET',
+      'OTP_PEPPER',
+      'DOCUMENT_HASH_KEY',
+      'PAYMENT_WEBHOOK_SECRET',
+    ] as const) {
       if (env[key].startsWith('dev-only')) {
         ctx.addIssue({
           code: 'custom',
@@ -93,6 +104,13 @@ const envSchema = z
         code: 'custom',
         path: ['SMS_PROVIDER'],
         message: 'fake SMS provider is not allowed in production',
+      });
+    }
+    if (env.PAYMENT_PROVIDER === 'fake') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'fake payment provider is not allowed in production',
       });
     }
   });

@@ -279,7 +279,7 @@ describe('recurring plans (integration, DEC-036)', () => {
     await api()
       .post(`/v1/bookings/${second?.id ?? ''}/pay`)
       .set('Authorization', c.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     const paid = await api()
       .post(`/v1/recurring-plans/${plan.id}/skip`)
@@ -332,7 +332,7 @@ describe('recurring plans (integration, DEC-036)', () => {
     await api()
       .post(`/v1/bookings/${first?.id ?? ''}/pay`)
       .set('Authorization', c.auth)
-      .send({ method: 'CARD' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     const ended = (
       await api()
@@ -365,7 +365,7 @@ describe('recurring plans (integration, DEC-036)', () => {
     await api()
       .post(`/v1/bookings/${second?.id ?? ''}/pay`)
       .set('Authorization', c.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     const after = (
       await api()

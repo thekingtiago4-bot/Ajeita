@@ -485,6 +485,10 @@ model Booking {
   scheduledStart       DateTime?                              @map("scheduled_start") @db.Timestamptz(3)
   acceptedAt           DateTime?                              @map("accepted_at") @db.Timestamptz(3)
   completedAt          DateTime?                              @map("completed_at") @db.Timestamptz(3)
+  /// Professional marked the visit done (start of the 48 h auto-release window).
+  deliveredAt          DateTime?                              @map("delivered_at") @db.Timestamptz(3)
+  /// Held money already split (released/refunded) — set once, compare-and-set (DEC-038).
+  settledAt            DateTime?                              @map("settled_at") @db.Timestamptz(3)
   priceCents           Int                                    @map("price_cents")
   clientFeeCents       Int                                    @map("client_fee_cents")
   commissionCents      Int                                    @map("commission_cents")
@@ -565,6 +569,7 @@ model BookingStage {
   startedAt            DateTime?   @map("started_at") @db.Timestamptz(3)
   deliveredAt          DateTime?   @map("delivered_at") @db.Timestamptz(3)
   completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
+  settledAt            DateTime?   @map("settled_at") @db.Timestamptz(3)
   refundedCents        Int         @default(0) @map("refunded_cents")
   cancellationFeeCents Int?        @map("cancellation_fee_cents")
   createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -572,7 +577,6 @@ model BookingStage {
 
   booking     Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   changeOrder ChangeOrder?  @relation("ChangeOrderStage", fields: [changeOrderId], references: [id])
-  payments    Payment[]
   disputes    Dispute[]
   reductions  ChangeOrder[] @relation("ChangeOrderTarget")
 
@@ -797,6 +801,7 @@ enum PaymentStatus {
   REFUNDED
   PARTIALLY_REFUNDED
   FAILED
+  EXPIRED
 }
 
 model Payment {
@@ -809,15 +814,25 @@ model Payment {
   refundedCents     Int           @default(0) @map("refunded_cents")
   status            PaymentStatus @default(PENDING)
   idempotencyKey    String        @unique @map("idempotency_key")
-  /// Multi-day job: the stage this payment funds (DEC-037).
-  stageId           String?       @map("stage_id") @db.Uuid
+  /// Multi-day job: stages this payment funds (one Pix code can pay several, DEC-037/038).
+  stageIds          String[]      @default([]) @map("stage_ids") @db.Uuid
+  /// What the charge is for: the booking itself or a price adjustment (urgent final price).
+  purpose           String        @default("BOOKING")
+  /// Open Pix charge (copy-and-paste code). Never a card number: only brand + last 4 (DEC-032).
+  pixCopyPaste      String?       @map("pix_copy_paste")
+  pixExpiresAt      DateTime?     @map("pix_expires_at") @db.Timestamptz(3)
+  cardBrand         String?       @map("card_brand")
+  cardLast4         String?       @map("card_last4")
+  failureCode       String?       @map("failure_code")
+  capturedAt        DateTime?     @map("captured_at") @db.Timestamptz(3)
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  booking Booking       @relation(fields: [bookingId], references: [id])
-  stage   BookingStage? @relation(fields: [stageId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id])
 
   @@index([bookingId])
+  @@index([status, pixExpiresAt])
+  @@index([stageIds], type: Gin)
   @@map("payments")
 }
 
@@ -840,6 +855,8 @@ model LedgerEntry {
   id             String          @id @default(uuid()) @db.Uuid
   transactionId  String          @map("transaction_id") @db.Uuid
   bookingId      String?         @map("booking_id") @db.Uuid
+  stageId        String?         @map("stage_id") @db.Uuid
+  paymentId      String?         @map("payment_id") @db.Uuid
   professionalId String?         @map("professional_id") @db.Uuid
   account        LedgerAccount
   direction      LedgerDirection
@@ -851,6 +868,7 @@ model LedgerEntry {
 
   @@index([transactionId])
   @@index([bookingId])
+  @@index([stageId])
   @@index([professionalId, account])
   @@map("ledger_entries")
 }

@@ -174,7 +174,7 @@ describe('chat, notifications and realtime (integration)', () => {
     await api()
       .post(`/v1/bookings/${bookingId}/pay`)
       .set('Authorization', client.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     const after = await api()
       .post(`/v1/conversations/${conv}/messages`)
@@ -280,7 +280,7 @@ describe('chat, notifications and realtime (integration)', () => {
     await api()
       .post(`/v1/bookings/${bookingId}/pay`)
       .set('Authorization', client.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(200);
     await api()
       .post(`/v1/bookings/${bookingId}/status`)

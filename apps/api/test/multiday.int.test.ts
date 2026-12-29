@@ -168,9 +168,13 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     });
 
     // One-visit endpoints refuse a staged booking.
-    expect(errorOf(await job.post(job.c.auth, '/pay', { method: 'PIX' }).expect(409)).code).toBe(
-      'STAGED_BOOKING',
-    );
+    expect(
+      errorOf(
+        await job
+          .post(job.c.auth, '/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
+          .expect(409),
+      ).code,
+    ).toBe('STAGED_BOOKING');
     expect(
       errorOf(await job.post(job.p.auth, '/status', { to: 'IN_PROGRESS' }).expect(409)).code,
     ).toBe('STAGED_BOOKING');
@@ -190,7 +194,13 @@ describe('multi-day services: stages, work days, change orders (integration)', (
       'STAGE_INVALID_STATE',
     );
     let b = (
-      await j.post(j.c.auth, '/stages/pay', { method: 'PIX', stageId: j.stage(0) }).expect(200)
+      await j
+        .post(j.c.auth, '/stages/pay', {
+          method: 'CARD',
+          cardToken: 'tok_test_visa_4242_approved',
+          stageId: j.stage(0),
+        })
+        .expect(200)
     ).body as BookingDto;
     expect(b.status).toBe('CONFIRMED');
     expect(b.multiDay!.stages.map((s) => s.status)).toEqual([
@@ -201,7 +211,13 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     expect(b.multiDay!.paidCents).toBe(total(60000));
     expect((await j.get(j.p.auth)).address?.street).toBe('Av. Paulista'); // paid ⇒ address unlocked
     // Repeated tap on the same stage is idempotent.
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX', stageId: j.stage(0) }).expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', {
+        method: 'CARD',
+        cardToken: 'tok_test_visa_4242_approved',
+        stageId: j.stage(0),
+      })
+      .expect(200);
     expect(await db().payment.count({ where: { bookingId: j.bookingId } })).toBe(1);
 
     expect(errorOf(await j.post(j.p.auth, '/check-in').expect(409)).code).toBe('NO_STAGE_RUNNING');
@@ -235,12 +251,21 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     expect(b.multiDay!.stages[0]!.status).toBe('COMPLETED');
     expect(b.multiDay!.releasedCents).toBe(total(60000));
 
-    // Pay the rest at once, twice in parallel: one capture per stage.
-    await Promise.all([
-      j.post(j.c.auth, '/stages/pay', { method: 'CARD' }),
-      j.post(j.c.auth, '/stages/pay', { method: 'CARD' }),
+    // Pay the rest at once, twice in parallel: one charge funds both stages, never charged twice.
+    const both = await Promise.all([
+      j.post(j.c.auth, '/stages/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' }),
+      j.post(j.c.auth, '/stages/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' }),
     ]);
-    expect(await db().payment.count({ where: { bookingId: j.bookingId } })).toBe(3);
+    // The second tap is either served after the first (200) or told a charge is running (409).
+    expect(both.map((r) => r.status)).toContain(200);
+    for (const r of both) if (r.status !== 200) expect(errorOf(r).code).toBe('PAYMENT_IN_PROGRESS');
+    const captured = await db().payment.findMany({
+      where: { bookingId: j.bookingId, status: 'CAPTURED' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(captured).toHaveLength(2);
+    expect([...captured[1]!.stageIds].sort()).toEqual([j.stage(1), j.stage(2)].sort());
+    expect(captured[1]!.amountCents).toBe(total(90000) + total(30000));
     // Stage 3 must wait for stage 2.
     expect(errorOf(await j.post(j.p.auth, `/stages/${j.stage(2)}/start`).expect(409)).code).toBe(
       'STAGE_OUT_OF_ORDER',
@@ -279,7 +304,9 @@ describe('multi-day services: stages, work days, change orders (integration)', (
 
   it('last stage confirmed completes the job and counts one completed service', async () => {
     const j = await stagedJob();
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX' }).expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
+      .expect(200);
     for (let i = 0; i < 3; i++) {
       await j.post(j.p.auth, `/stages/${j.stage(i)}/start`).expect(200);
       await j.post(j.p.auth, `/stages/${j.stage(i)}/deliver`).expect(200);
@@ -295,7 +322,9 @@ describe('multi-day services: stages, work days, change orders (integration)', (
 
   it('change orders: more scope becomes a new stage; less scope lowers a stage not started and refunds it', async () => {
     const j = await stagedJob();
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX' }).expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
+      .expect(200);
     await j.post(j.p.auth, `/stages/${j.stage(0)}/start`).expect(200);
 
     let b = (
@@ -362,7 +391,7 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     expect(b.multiDay!.stages[2]!.serviceCents).toBe(20000);
     expect(b.multiDay!.refundedCents).toBe(total(30000) - total(20000));
     expect(b.price.serviceCents).toBe(210000);
-    const pay = await db().payment.findFirstOrThrow({ where: { stageId: j.stage(2) } });
+    const pay = await db().payment.findFirstOrThrow({ where: { stageIds: { has: j.stage(2) } } });
     expect(pay.status).toBe('PARTIALLY_REFUNDED');
 
     // Rejected: nothing changes.
@@ -380,8 +409,20 @@ describe('multi-day services: stages, work days, change orders (integration)', (
 
   it('proportional cancellation: done is paid, running stage pays the fee, untouched stages are refunded', async () => {
     const j = await stagedJob();
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX', stageId: j.stage(0) }).expect(200);
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX', stageId: j.stage(1) }).expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', {
+        method: 'CARD',
+        cardToken: 'tok_test_visa_4242_approved',
+        stageId: j.stage(0),
+      })
+      .expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', {
+        method: 'CARD',
+        cardToken: 'tok_test_visa_4242_approved',
+        stageId: j.stage(1),
+      })
+      .expect(200);
     await j.post(j.p.auth, `/stages/${j.stage(0)}/start`).expect(200);
     await j.post(j.p.auth, `/stages/${j.stage(0)}/deliver`).expect(200);
     await j.post(j.c.auth, `/stages/${j.stage(0)}/confirm`).expect(200);
@@ -396,16 +437,41 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     expect(b.multiDay!.refundedCents).toBe(total(90000) - fee);
     expect(b.multiDay!.releasedCents).toBe(total(60000));
     expect(b.multiDay!.stages.every((s) => s.allowedActions.length === 0)).toBe(true);
+
+    // Ledger (DEC-038): nothing left in escrow; stage 1 split pro/platform, stage 2's fee to the pro.
+    const lines = await db().ledgerEntry.findMany({ where: { bookingId: j.bookingId } });
+    const bal = (account: string) =>
+      lines
+        .filter((l) => l.account === account)
+        .reduce((a, l) => a + (l.direction === 'CREDIT' ? l.amountCents : -l.amountCents), 0);
+    const s1 = calculatePrice(60000);
+    expect(bal('ESCROW')).toBe(0);
+    expect(bal('PRO_RECEIVABLE')).toBe(s1.professionalNetCents + fee);
+    expect(bal('PLATFORM_REVENUE')).toBe(s1.commissionCents + s1.clientFeeCents);
+    expect(bal('REFUNDS')).toBe(total(90000) - fee);
+    for (const stageId of [j.stage(0), j.stage(1)]) {
+      const held = lines
+        .filter((l) => l.stageId === stageId && l.account === 'ESCROW')
+        .reduce((a, l) => a + (l.direction === 'CREDIT' ? l.amountCents : -l.amountCents), 0);
+      expect(held).toBe(0);
+    }
   });
 
   it('professional cancelling never charges the client; outsiders get 404; one-visit bookings refuse stage routes', async () => {
     const j = await stagedJob();
-    await j.post(j.c.auth, '/stages/pay', { method: 'PIX' }).expect(200);
+    await j
+      .post(j.c.auth, '/stages/pay', { method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
+      .expect(200);
     await j.post(j.p.auth, `/stages/${j.stage(0)}/start`).expect(200);
 
     const stranger = await authAs(app);
     const otherPro = await pro('Outro Pintor');
-    await j.post(stranger.auth, '/stages/pay', { method: 'PIX' }).expect(404);
+    await j
+      .post(stranger.auth, '/stages/pay', {
+        method: 'CARD',
+        cardToken: 'tok_test_visa_4242_approved',
+      })
+      .expect(404);
     await j.post(otherPro.auth, `/stages/${j.stage(0)}/deliver`).expect(404);
     await j.post(otherPro.auth, '/check-in').expect(404);
     await j.post(j.c.auth, `/stages/${j.stage(0)}/deliver`).expect(404); // client cannot act as pro
@@ -435,7 +501,7 @@ describe('multi-day services: stages, work days, change orders (integration)', (
     const res = await api()
       .post(`/v1/bookings/${id}/stages/pay`)
       .set('Authorization', c2.auth)
-      .send({ method: 'PIX' })
+      .send({ method: 'CARD', cardToken: 'tok_test_visa_4242_approved' })
       .expect(409);
     expect(errorOf(res).code).toBe('NOT_STAGED');
   });

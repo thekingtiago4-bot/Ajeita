@@ -38,9 +38,12 @@ describe('loadEnv', () => {
       'http://b',
     ]);
   });
-  it('refuses dev secrets, fake SMS and disabled throttling in production', () => {
+  it('refuses dev secrets, fake SMS/payments and disabled throttling in production', () => {
     expect(() => loadEnv({ NODE_ENV: 'production' })).toThrow(
       /JWT_ACCESS_SECRET.*OTP_PEPPER.*SMS_PROVIDER/,
+    );
+    expect(() => loadEnv({ NODE_ENV: 'production' })).toThrow(
+      /PAYMENT_WEBHOOK_SECRET.*SMS_PROVIDER.*PAYMENT_PROVIDER/,
     );
     expect(() => loadEnv({ NODE_ENV: 'development', THROTTLE_DISABLED: 'true' })).toThrow(
       /THROTTLE_DISABLED/,

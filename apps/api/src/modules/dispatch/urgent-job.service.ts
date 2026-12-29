@@ -18,6 +18,7 @@ import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { BookingsService } from '../orders/bookings.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
@@ -39,6 +40,7 @@ export class UrgentJobService {
     private readonly bookings: BookingsService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeGateway,
+    private readonly payments: PaymentsService,
   ) {}
 
   private async urgentBooking(id: string) {
@@ -171,25 +173,29 @@ export class UrgentJobService {
       );
     const delta = price.totalCents - (b.priceCents + b.clientFeeCents);
     if (delta > 0) {
+      // Above what was authorized at the call (approved by the client): extra capture (DEC-038).
       const original = await tx.payment.findFirst({
-        where: { bookingId: b.id, status: 'CAPTURED' },
+        where: {
+          bookingId: b.id,
+          purpose: 'BOOKING',
+          status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED'] },
+        },
         select: { method: true },
       });
-      await tx.payment.create({
-        data: {
-          bookingId: b.id,
-          provider: 'sandbox',
-          method: original?.method ?? 'CARD',
-          amountCents: delta,
-          status: 'CAPTURED',
-          idempotencyKey: `booking:${b.id}:adjust`,
-        },
+      await this.payments.recordAuthorizedCapture(tx, {
+        bookingId: b.id,
+        method: original?.method ?? 'CARD',
+        amountCents: delta,
+        purpose: 'ADJUSTMENT',
       });
     } else if (delta < 0) {
-      await tx.payment.updateMany({
-        where: { idempotencyKey: `booking:${b.id}:capture` },
-        data: { refundedCents: { increment: -delta }, status: 'PARTIALLY_REFUNDED' },
-      });
+      // Below the authorized amount: the difference goes back to the client right away.
+      await this.payments.refundBooking(
+        tx,
+        b.id,
+        -delta,
+        'final price below the authorized amount',
+      );
     }
   }
 

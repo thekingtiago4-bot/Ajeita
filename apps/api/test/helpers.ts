@@ -25,7 +25,7 @@ export async function createTestApp(
     ...overrides,
   });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] }).compile();
-  const app = configureApp(moduleRef.createNestApplication({ logger: false }), env);
+  const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }), env);
   await app.init();
   return app;
 }

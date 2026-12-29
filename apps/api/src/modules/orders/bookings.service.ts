@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   assertTransition,
   type BookingAction,
@@ -12,6 +12,8 @@ import {
   canCancelStaged,
   isLiveStage,
   STAGE_AUTO_RELEASE_MS,
+  BOOKING_AUTO_RELEASE_MS,
+  type PaymentMethodInput,
   type StageInput,
   createPackageBookingSchema,
   DEFAULT_FEE_POLICY,
@@ -27,6 +29,7 @@ import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { toMultiDayDto } from './multiday.mapper.js';
@@ -92,13 +95,94 @@ const ADDRESS_VISIBLE_TO_PRO: BookingStatus[] = [
 ];
 
 @Injectable()
-export class BookingsService {
+export class BookingsService implements OnModuleInit {
+  /** What a capture changed, from the payment transaction to the post-commit side effects. */
+  private readonly captured = new Map<
+    string,
+    { status: BookingStatus; changed: boolean; stages: string[] }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly conversations: ConversationsService,
     private readonly realtime: RealtimeGateway,
+    private readonly payments: PaymentsService,
   ) {}
+
+  /** A captured payment confirms the booking or marks its stages paid (DEC-038). */
+  onModuleInit(): void {
+    this.payments.registerCaptureHandler({
+      inTx: async (tx, p) => {
+        const b = await tx.booking.findUniqueOrThrow({
+          where: { id: p.bookingId },
+          select: { status: true, workDays: true },
+        });
+        if (p.stageIds.length === 0) {
+          if (b.status !== 'PENDING_PAYMENT' || b.workDays !== null) return false;
+          await this.transition(tx, p.bookingId, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
+            acceptedAt: new Date(),
+          });
+          this.captured.set(p.id, { status: 'CONFIRMED', changed: true, stages: [] });
+          return true;
+        }
+        if (!['PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status)) return false;
+        const waiting = await tx.bookingStage.count({
+          where: { id: { in: p.stageIds }, bookingId: p.bookingId, status: 'PENDING_PAYMENT' },
+        });
+        // A funded stage changed meanwhile (cancelled, already paid): the whole payment goes back.
+        if (waiting !== p.stageIds.length) return false;
+        await tx.bookingStage.updateMany({
+          where: { id: { in: p.stageIds } },
+          data: { status: 'PAID', paidAt: new Date() },
+        });
+        const titles = await tx.bookingStage.findMany({
+          where: { id: { in: p.stageIds } },
+          orderBy: { seq: 'asc' },
+          select: { title: true },
+        });
+        const status = await this.syncStaged(tx, p.bookingId, 'SYSTEM', null);
+        this.captured.set(p.id, {
+          status,
+          changed: status !== b.status,
+          stages: titles.map((t) => t.title),
+        });
+        return true;
+      },
+      after: async (p) => {
+        const c = this.captured.get(p.id);
+        this.captured.delete(p.id);
+        if (!c) return;
+        if (c.changed) {
+          await this.announce(p.bookingId, c.status, 'SYSTEM');
+          return;
+        }
+        const b = await this.prisma.db.booking.findUnique({
+          where: { id: p.bookingId },
+          select: {
+            clientId: true,
+            client: { select: { name: true } },
+            professional: { select: { userId: true } },
+          },
+        });
+        if (!b) return;
+        this.realtime.emitToUser(b.clientId, 'booking.updated', { bookingId: p.bookingId });
+        this.realtime.emitToUser(b.professional.userId, 'booking.updated', {
+          bookingId: p.bookingId,
+        });
+        await this.notifications.notify(
+          b.professional.userId,
+          {
+            type: 'STAGE_PAID',
+            clientName: b.client.name?.split(' ')[0] ?? 'O cliente',
+            stage: c.stages[0] ?? '',
+            all: c.stages.length > 1,
+          },
+          { screen: 'booking', id: p.bookingId },
+        );
+      },
+    });
+  }
 
   /** Side effects after a committed status change: realtime hints + notification for the other side. */
   async announce(
@@ -360,9 +444,13 @@ export class BookingsService {
           },
         },
         payments: {
-          where: { stageId: { not: null } },
+          where: {
+            stageIds: { isEmpty: false },
+            status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
+          },
           select: { amountCents: true, refundedCents: true },
         },
+        deliveredAt: true,
         sessions: {
           orderBy: { day: 'asc' },
           select: { day: true, checkInAt: true, checkOutAt: true },
@@ -454,9 +542,12 @@ export class BookingsService {
 
   async get(userId: string, id: string): Promise<BookingDto> {
     await this.releaseDue(id);
+    await this.autoComplete(id);
     const b = await this.load(id);
     if (!b) throw notFound();
     const role = this.roleOf(b, userId);
+    const money =
+      role === 'CLIENT' ? await this.payments.forBooking(id) : { pending: null, receipts: [] };
     const serviceCents = b.priceCents;
     const showAddress = role === 'CLIENT' || ADDRESS_VISIBLE_TO_PRO.includes(b.status);
     return {
@@ -522,6 +613,12 @@ export class BookingsService {
               },
               role,
             )
+          : null,
+      pendingPayment: money.pending,
+      payments: money.receipts,
+      autoReleaseAt:
+        b.workDays === null && b.status === 'AWAITING_CONFIRMATION' && b.deliveredAt
+          ? new Date(b.deliveredAt.getTime() + BOOKING_AUTO_RELEASE_MS).toISOString()
           : null,
       viewerRole: role,
       allowedActions: this.actionsFor(b, role),
@@ -612,15 +709,11 @@ export class BookingsService {
       where: { id },
       select: { priceCents: true, clientFeeCents: true },
     });
-    await tx.payment.create({
-      data: {
-        bookingId: id,
-        provider: 'sandbox',
-        method,
-        amountCents: row.priceCents + row.clientFeeCents,
-        status: 'CAPTURED',
-        idempotencyKey: `booking:${id}:capture`,
-      },
+    await this.payments.recordAuthorizedCapture(tx, {
+      bookingId: id,
+      method,
+      amountCents: row.priceCents + row.clientFeeCents,
+      purpose: 'BOOKING',
     });
     await this.transition(tx, id, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
       acceptedAt: new Date(),
@@ -646,10 +739,10 @@ export class BookingsService {
   }
 
   /**
-   * Sandbox payment (DEC-028): records a captured fake payment and confirms the booking.
-   * Replaced by the real PaymentProvider + escrow ledger in Sprint 8. Idempotent per booking.
+   * Pays a one-visit booking (DEC-038). Card: charged now, confirmed at once. Pix: an open QR code
+   * is returned in `pendingPayment`; the booking is confirmed when the provider's webhook arrives.
    */
-  async pay(userId: string, id: string, method: 'PIX' | 'CARD'): Promise<BookingDto> {
+  async pay(userId: string, id: string, input: PaymentMethodInput): Promise<BookingDto> {
     const b = await this.load(id);
     if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
     if (b.workDays !== null) throw stagedOnly();
@@ -661,22 +754,15 @@ export class BookingsService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.prisma.db.$transaction(async (tx) => {
-      await tx.payment.create({
-        data: {
-          bookingId: id,
-          provider: 'sandbox',
-          method,
-          amountCents: b.priceCents + b.clientFeeCents,
-          status: 'CAPTURED',
-          idempotencyKey: `booking:${id}:capture`,
-        },
-      });
-      await this.transition(tx, id, 'PENDING_PAYMENT', 'CONFIRMED', 'SYSTEM', null, {
-        acceptedAt: new Date(),
-      });
-    });
-    await this.announce(id, 'CONFIRMED', 'SYSTEM');
+    await this.payments.charge(
+      {
+        bookingId: id,
+        stageIds: [],
+        amountCents: b.priceCents + b.clientFeeCents,
+        description: `Ajeita · ${b.category.name}`,
+      },
+      input,
+    );
     return this.get(userId, id);
   }
 
@@ -696,7 +782,11 @@ export class BookingsService {
       );
     // Live position is shared only while heading to the job (DEC-035): stop at arrival.
     const stopTracking: Prisma.BookingUpdateManyMutationInput =
-      to === 'IN_PROGRESS' ? { proLocationAt: null, trackingStartM: null } : {};
+      to === 'IN_PROGRESS'
+        ? { proLocationAt: null, trackingStartM: null }
+        : to === 'AWAITING_CONFIRMATION'
+          ? { deliveredAt: new Date() }
+          : {};
     await this.prisma.db.$transaction(async (tx) => {
       await this.transition(tx, id, b.status, to, 'PROFESSIONAL', userId, stopTracking);
       if (to === 'IN_PROGRESS')
@@ -711,6 +801,7 @@ export class BookingsService {
     if (!b || this.roleOf(b, userId) !== 'CLIENT') throw notFound();
     if (b.workDays !== null) throw stagedOnly();
     await this.prisma.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + id}))`;
       await this.transition(tx, id, b.status, 'COMPLETED', 'CLIENT', userId, {
         completedAt: new Date(),
       });
@@ -718,9 +809,36 @@ export class BookingsService {
         where: { id: b.professional.id },
         data: { completedJobs: { increment: 1 } },
       });
+      await this.payments.settleBooking(tx, id, 'COMPLETED');
     });
     await this.announce(id, 'COMPLETED', 'CLIENT');
     return this.get(userId, id);
+  }
+
+  /** One-visit booking delivered 48 h ago without an answer → completed and released (on read). */
+  async autoComplete(id: string): Promise<void> {
+    const cutoff = new Date(Date.now() - BOOKING_AUTO_RELEASE_MS);
+    const due = await this.prisma.db.booking.findFirst({
+      where: { id, workDays: null, status: 'AWAITING_CONFIRMATION', deliveredAt: { lte: cutoff } },
+      select: { professionalId: true },
+    });
+    if (!due) return;
+    let done = false;
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + id}))`;
+      const fresh = await tx.booking.findUniqueOrThrow({ where: { id }, select: { status: true } });
+      if (fresh.status !== 'AWAITING_CONFIRMATION') return;
+      await this.transition(tx, id, 'AWAITING_CONFIRMATION', 'COMPLETED', 'SYSTEM', null, {
+        completedAt: new Date(),
+      });
+      await tx.professionalProfile.update({
+        where: { id: due.professionalId },
+        data: { completedJobs: { increment: 1 } },
+      });
+      await this.payments.settleBooking(tx, id, 'COMPLETED');
+      done = true;
+    });
+    if (done) await this.announce(id, 'COMPLETED', 'SYSTEM');
   }
 
   async cancel(userId: string, id: string): Promise<BookingDto> {
@@ -741,12 +859,15 @@ export class BookingsService {
           enRoute: b.status === 'EN_ROUTE',
           urgentLateFeeCents: b.category.lateCancelFeeCents ?? undefined,
         }).feeCents;
-    await this.prisma.db.$transaction((tx) =>
-      this.transition(tx, id, b.status, 'CANCELLED', role, userId, {
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + id}))`;
+      await this.transition(tx, id, b.status, 'CANCELLED', role, userId, {
         cancelledBy: role,
         cancellationFeeCents: fee,
-      }),
-    );
+      });
+      // Fee to the professional, the rest back to the client; an open Pix is closed.
+      await this.payments.settleBooking(tx, id, 'CANCELLED', fee);
+    });
     await this.announce(id, 'CANCELLED', role);
     return this.get(userId, id);
   }
@@ -868,11 +989,17 @@ export class BookingsService {
     let to: BookingStatus | null = null;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'booking:' + id}))`;
-      const res = await tx.bookingStage.updateMany({
+      const ready = await tx.bookingStage.findMany({
         where: { bookingId: id, status: 'AWAITING_CONFIRMATION', deliveredAt: { lte: cutoff } },
+        select: { id: true },
+      });
+      if (ready.length === 0) return;
+      await tx.bookingStage.updateMany({
+        where: { id: { in: ready.map((r) => r.id) } },
         data: { status: 'COMPLETED', completedAt: new Date() },
       });
-      if (res.count > 0) to = await this.syncStaged(tx, id, 'SYSTEM', null);
+      for (const r of ready) await this.payments.settleStage(tx, id, r.id, 'COMPLETED');
+      to = await this.syncStaged(tx, id, 'SYSTEM', null);
     });
     if (to === 'COMPLETED') await this.announce(id, 'COMPLETED', 'SYSTEM');
   }
@@ -937,26 +1064,12 @@ export class BookingsService {
               : {}),
           },
         });
-        if (s.refundCents > 0) await this.refundStagePayment(tx, s.id, s.refundCents);
+        if (s.to === 'COMPLETED') await this.payments.settleStage(tx, b.id, s.id, 'COMPLETED');
+        else if (s.to === 'REFUNDED' || s.to === 'CANCELLED')
+          await this.payments.settleStage(tx, b.id, s.id, 'CANCELLED', s.feeCents);
       }
     });
     await this.announce(b.id, 'CANCELLED', role);
     return this.get(userId, b.id);
-  }
-
-  /** Sandbox refund (DEC-028) recorded on the stage's captured payment. */
-  async refundStagePayment(tx: Tx, stageId: string, cents: number): Promise<void> {
-    const pay = await tx.payment.findFirst({
-      where: { stageId, status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED'] } },
-    });
-    if (!pay) return;
-    const refunded = Math.min(pay.amountCents, pay.refundedCents + cents);
-    await tx.payment.update({
-      where: { id: pay.id },
-      data: {
-        refundedCents: refunded,
-        status: refunded >= pay.amountCents ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
-      },
-    });
   }
 }

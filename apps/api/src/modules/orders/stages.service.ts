@@ -17,6 +17,7 @@ import { Prisma } from '@ajeita/db';
 import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { BookingsService } from './bookings.service.js';
@@ -42,6 +43,7 @@ export class StagesService {
     private readonly bookings: BookingsService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeGateway,
+    private readonly payments: PaymentsService,
   ) {}
 
   /** Loads a multi-day booking for a participant (others → 404, like every booking route). */
@@ -103,79 +105,51 @@ export class StagesService {
 
   // ───── Client: pay, confirm, dispute ─────
 
-  /** Pays one stage, or every unpaid stage at once. Sandbox capture held until the stage is confirmed. */
+  /**
+   * Pays one stage, or every unpaid stage at once, with one charge (DEC-038). Card: paid now;
+   * Pix: one QR code for all of them, the stages turn PAID when the webhook arrives. Held in escrow
+   * until each stage is confirmed.
+   */
   async pay(
     userId: string,
     id: string,
     input: z.output<typeof payStagesSchema>,
   ): Promise<BookingDto> {
-    const { b } = await this.staged(userId, id, 'CLIENT');
-    let status: BookingStatus = b.status;
-    const paid: string[] = [];
-    await this.prisma.db.$transaction(async (tx) => {
-      await this.lock(tx, id);
-      const fresh = await tx.booking.findUniqueOrThrow({
-        where: { id },
-        select: {
-          status: true,
-          stages: {
-            where: { status: 'PENDING_PAYMENT', ...(input.stageId ? { id: input.stageId } : {}) },
-            select: { id: true, title: true, priceCents: true, clientFeeCents: true },
-          },
+    await this.staged(userId, id, 'CLIENT');
+    const fresh = await this.prisma.db.booking.findUniqueOrThrow({
+      where: { id },
+      select: {
+        status: true,
+        category: { select: { name: true } },
+        stages: {
+          where: { status: 'PENDING_PAYMENT', ...(input.stageId ? { id: input.stageId } : {}) },
+          orderBy: { seq: 'asc' },
+          select: { id: true, priceCents: true, clientFeeCents: true },
         },
-      });
-      if (!OPEN_FOR_CHANGES.includes(fresh.status))
-        throw conflict('BOOKING_INVALID_TRANSITION', 'Este serviço não aceita pagamentos agora.');
-      if (fresh.stages.length === 0) {
-        // Repeated tap on an already paid stage: idempotent; unknown stage: 404.
-        if (input.stageId) {
-          const exists = await tx.bookingStage.count({
-            where: { id: input.stageId, bookingId: id },
-          });
-          if (!exists)
-            throw new AppError('STAGE_NOT_FOUND', 'Etapa não encontrada.', HttpStatus.NOT_FOUND);
-        }
-        return;
-      }
-      const now = new Date();
-      for (const s of fresh.stages) {
-        await tx.payment.create({
-          data: {
-            bookingId: id,
-            stageId: s.id,
-            provider: 'sandbox',
-            method: input.method,
-            amountCents: s.priceCents + s.clientFeeCents,
-            status: 'CAPTURED',
-            idempotencyKey: `stage:${s.id}:capture`,
-          },
-        });
-        const res = await tx.bookingStage.updateMany({
-          where: { id: s.id, status: 'PENDING_PAYMENT' },
-          data: { status: 'PAID', paidAt: now },
-        });
-        if (res.count !== 1)
-          throw conflict('BOOKING_STATE_CHANGED', 'O serviço mudou. Atualize a tela.');
-        paid.push(s.title);
-      }
-      status = await this.bookings.syncStaged(tx, id, 'CLIENT', userId);
+      },
     });
-    if (paid.length > 0) {
-      if (status !== b.status) await this.bookings.announce(id, status, 'SYSTEM');
-      else {
-        this.hint(b, id);
-        await this.notifications.notify(
-          b.professional.userId,
-          {
-            type: 'STAGE_PAID',
-            clientName: b.client.name?.split(' ')[0] ?? 'O cliente',
-            stage: paid[0] ?? '',
-            all: paid.length > 1,
-          },
-          { screen: 'booking', id },
-        );
+    if (!OPEN_FOR_CHANGES.includes(fresh.status))
+      throw conflict('BOOKING_INVALID_TRANSITION', 'Este serviço não aceita pagamentos agora.');
+    if (fresh.stages.length === 0) {
+      // Repeated tap on an already paid stage: idempotent; unknown stage: 404.
+      if (input.stageId) {
+        const exists = await this.prisma.db.bookingStage.count({
+          where: { id: input.stageId, bookingId: id },
+        });
+        if (!exists)
+          throw new AppError('STAGE_NOT_FOUND', 'Etapa não encontrada.', HttpStatus.NOT_FOUND);
       }
+      return this.bookings.get(userId, id);
     }
+    await this.payments.charge(
+      {
+        bookingId: id,
+        stageIds: fresh.stages.map((s) => s.id),
+        amountCents: fresh.stages.reduce((a, s) => a + s.priceCents + s.clientFeeCents, 0),
+        description: `Ajeita · ${fresh.category.name} (etapas)`,
+      },
+      { method: input.method, cardToken: input.cardToken },
+    );
     return this.bookings.get(userId, id);
   }
 
@@ -189,6 +163,7 @@ export class StagesService {
         where: { id: stageId },
         data: { status: 'COMPLETED', completedAt: new Date() },
       });
+      await this.payments.settleStage(tx, id, stageId, 'COMPLETED');
       status = await this.bookings.syncStaged(tx, id, 'CLIENT', userId);
     });
     await this.after(b, b.status, status, 'CLIENT');
@@ -443,10 +418,17 @@ export class StagesService {
             commissionCents: p.commissionCents,
           },
         });
-        if (target.status === 'PAID' && refund > 0) {
-          // The stage price drops, so the refund lives on the payment (the stage keeps its new total).
-          await this.bookings.refundStagePayment(tx, target.id, refund);
-        }
+        if (target.status === 'PAID' && refund > 0)
+          // The stage price drops: the difference leaves escrow back to the client.
+          await this.payments.refundStage(
+            tx,
+            id,
+            target.id,
+            refund,
+            'cheaper stage (change order)',
+          );
+        // An open Pix for the old price can no longer be paid.
+        if (target.status === 'PENDING_PAYMENT') await this.payments.closeOpen(tx, id, [target.id]);
       }
       if (co.extraDays > 0)
         await tx.booking.update({ where: { id }, data: { workDays: { increment: co.extraDays } } });
