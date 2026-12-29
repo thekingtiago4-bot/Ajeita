@@ -502,4 +502,123 @@ describe('demo API (public showcase)', () => {
       .body;
     expect(ended.status).toBe('CANCELLED');
   });
+
+  it('multi-day job, client story: staged proposal → pay per stage → pro works and delivers → change order → proportional cancel', async () => {
+    const api = await signedIn();
+    const req = await call<ServiceRequestDto>(api, 'POST', '/requests', {
+      categorySlug: 'pintura',
+      title: 'Pintar sala e dois quartos',
+      description: 'Paredes com algumas manchas de infiltração.',
+      addressId: 'addr-1',
+      preferredStart: new Date(clock + 86_400_000).toISOString(),
+      preferredEnd: new Date(clock + 5 * 86_400_000).toISOString(),
+    });
+    clock += 20_000;
+    const props = (await call<ServiceRequestDto>(api, 'GET', `/requests/${req.body.id}`)).body;
+    const staged = props.proposals.find((p) => p.multiDay)!;
+    expect(staged.multiDay!.workDays).toBe(5);
+    expect(staged.multiDay!.stages.reduce((a, x) => a + x.priceCents, 0)).toBe(staged.priceCents);
+    const { bookingId } = (
+      await call<{ bookingId: string }>(api, 'POST', `/proposals/${staged.id}/accept`)
+    ).body;
+    let b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(b.allowedActions).toEqual(['CANCEL']);
+    expect((await call(api, 'POST', `/bookings/${bookingId}/pay`, { method: 'PIX' })).status).toBe(
+      409,
+    );
+    const [s1, s2] = b.multiDay!.stages;
+    b = (
+      await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/pay`, {
+        method: 'PIX',
+        stageId: s1!.id,
+      })
+    ).body;
+    expect(b.status).toBe('CONFIRMED');
+    clock += 5_000; // fictional pro starts and logs the day
+    b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(b.status).toBe('IN_PROGRESS');
+    expect(b.multiDay!.daysWorked).toBe(1);
+    clock += 11_000; // …and delivers
+    b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(b.multiDay!.stages[0]!.allowedActions).toEqual(['CONFIRM', 'DISPUTE']);
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/${s1!.id}/confirm`))
+      .body;
+    expect(b.multiDay!.releasedCents).toBe(b.multiDay!.stages[0]!.totalCents);
+    b = (
+      await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/stages/pay`, { method: 'CARD' })
+    ).body;
+    expect(b.multiDay!.unpaidCents).toBe(0);
+    clock += 5_000; // stage 2 starts and the pro asks for a change order
+    b = (await call<BookingDto>(api, 'GET', `/bookings/${bookingId}`)).body;
+    expect(b.multiDay!.stages[1]!.status).toBe('IN_PROGRESS');
+    const co = b.multiDay!.changeOrders[0]!;
+    expect(co.status).toBe('PROPOSED');
+    b = (
+      await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/change-orders/${co.id}/answer`, {
+        approve: true,
+      })
+    ).body;
+    expect(b.multiDay!.stages).toHaveLength(4);
+    expect(b.multiDay!.workDays).toBe(6);
+    expect(
+      (
+        await call(api, 'POST', `/bookings/${bookingId}/change-orders/${co.id}/answer`, {
+          approve: true,
+        })
+      ).status,
+    ).toBe(409);
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${bookingId}/cancel`)).body;
+    expect(b.status).toBe('CANCELLED');
+    expect(b.multiDay!.stages.map((x) => x.status)).toEqual([
+      'COMPLETED',
+      'REFUNDED',
+      'REFUNDED',
+      'CANCELLED',
+    ]);
+    expect(b.cancellationFeeCents).toBe(Math.max(1500, Math.round(s2!.serviceCents * 0.2)));
+  });
+
+  it('multi-day job, professional story: send stages → client pays all → start, check-in, deliver → client confirms → change order approved', async () => {
+    const api = await signedIn();
+    const sent = await call(api, 'POST', '/pro/opportunities/opp-1/proposals', {
+      priceCents: 50000,
+      proposedStart: new Date(clock + 86_400_000).toISOString(),
+      multiDay: {
+        workDays: 3,
+        stages: [
+          { title: 'Elétrica', priceCents: 30000, days: 2 },
+          { title: 'Acabamento', priceCents: 20000, days: 1 },
+        ],
+      },
+    });
+    expect(sent.status).toBe(201);
+    clock += 12_000;
+    const list = (await call<BookingDto[]>(api, 'GET', '/bookings?as=pro')).body;
+    let b = list.find((x) => x.multiDay)!;
+    expect(b.status).toBe('CONFIRMED');
+    expect(b.multiDay!.stages.map((x) => x.status)).toEqual(['PAID', 'PAID']);
+    const [s1, s2] = b.multiDay!.stages;
+    expect((await call(api, 'POST', `/bookings/${b.id}/stages/${s2!.id}/start`)).status).toBe(409);
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${b.id}/stages/${s1!.id}/start`)).body;
+    expect(b.multiDay!.canCheckIn).toBe(true);
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${b.id}/check-in`)).body;
+    expect((await call(api, 'POST', `/bookings/${b.id}/check-in`)).status).toBe(409);
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${b.id}/check-out`)).body;
+    b = (await call<BookingDto>(api, 'POST', `/bookings/${b.id}/stages/${s1!.id}/deliver`)).body;
+    clock += 6_000; // fictional client confirms
+    b = (await call<BookingDto>(api, 'GET', `/bookings/${b.id}`)).body;
+    expect(b.multiDay!.stages[0]!.status).toBe('COMPLETED');
+    b = (
+      await call<BookingDto>(api, 'POST', `/bookings/${b.id}/change-orders`, {
+        description: 'Trocar também o disjuntor',
+        deltaCents: 8000,
+        extraDays: 0,
+      })
+    ).body;
+    expect(b.multiDay!.canProposeChange).toBe(false);
+    clock += 6_000; // approved and paid
+    b = (await call<BookingDto>(api, 'GET', `/bookings/${b.id}`)).body;
+    expect(b.multiDay!.changeOrders[0]!.status).toBe('APPROVED');
+    expect(b.multiDay!.stages[2]).toMatchObject({ status: 'PAID', fromChangeOrder: true });
+  });
 });

@@ -29,6 +29,20 @@ import {
   haversineM,
   MIN_TRIP_M,
   classifyFinalPrice,
+  cancelStages,
+  canCancelStaged,
+  canReduceStage,
+  type ChangeOrderStatus,
+  createChangeOrderSchema,
+  isLiveStage,
+  type MultiDayDto,
+  planStages,
+  STAGE_AUTO_RELEASE_MS,
+  type StageAction,
+  stageActionsFor,
+  stagesFromJson,
+  type StageStatus,
+  workDayOf,
   canClientSkip,
   canProDecline,
   isOccurrence,
@@ -94,12 +108,52 @@ const priceFor = (slug: string, serviceCents: number) =>
     commissionBps: categoryOf(slug)?.commissionBps ?? 1500,
   });
 
+/** Renovation categories where the demo's fictional pro proposes stages. */
+const MULTI_DAY_DEMO = ['pintura', 'pedreiro'];
+
+interface DemoMultiDayPlan {
+  workDays: number;
+  stages: Array<{ title: string; priceCents: number; days: number }>;
+}
+interface DemoStage {
+  id: string;
+  seq: number;
+  title: string;
+  days: number;
+  priceCents: number;
+  status: StageStatus;
+  paidAt: number | null;
+  startedAt: number | null;
+  deliveredAt: number | null;
+  fromChangeOrder: boolean;
+  payment: { amountCents: number; refundedCents: number } | null;
+}
+/** Multi-day job (PRODUCT §13, DEC-037), same rules as the API. */
+interface DemoMultiDay {
+  workDays: number;
+  stages: DemoStage[];
+  sessions: Array<{ day: string; checkInAt: number; checkOutAt: number | null }>;
+  changeOrders: Array<{
+    id: string;
+    status: ChangeOrderStatus;
+    description: string;
+    deltaCents: number;
+    extraDays: number;
+    targetStageId: string | null;
+    createdAt: number;
+    answeredAt: number | null;
+  }>;
+  /** Client story: the fictional pro already asked for one change order. */
+  askedChange?: boolean;
+}
+
 interface Proposal {
   id: string;
   proId: string;
   priceCents: number;
   proposedStart: string;
   message: string;
+  multiDay?: DemoMultiDayPlan;
   createdAt: number;
   status: ProposalDto['status'];
 }
@@ -112,7 +166,13 @@ interface Request {
   preferredEnd: string;
   createdAt: number;
   status: ServiceRequestDto['status'];
-  scheduled: Array<{ proId: string; at: number; priceCents: number; message: string }>;
+  scheduled: Array<{
+    proId: string;
+    at: number;
+    priceCents: number;
+    message: string;
+    multiDay?: DemoMultiDayPlan;
+  }>;
   proposals: Proposal[];
   bookingId: string | null;
 }
@@ -134,6 +194,7 @@ interface Booking {
   convId: string | null;
   /** Occurrence of a recurring plan (DEC-036). */
   planId?: string;
+  md?: DemoMultiDay;
   urgent?: {
     pickupLabel: string;
     destinationLabel: string | null;
@@ -330,6 +391,7 @@ export function createDemoApi() {
             new Date(r.preferredStart).getTime() + (r.proposals.length + 1) * 3 * 3600 * S,
           ),
           message: s.message,
+          multiDay: s.multiDay,
           createdAt: s.at,
           status: 'SENT',
         };
@@ -371,6 +433,10 @@ export function createDemoApi() {
           { screen: 'booking', id: b.id },
           pc.at + 5 * S,
         );
+      }
+      if (b.md) {
+        tickMultiDay(b, t);
+        continue;
       }
       if (b.role !== 'CLIENT' || !b.paidAt) continue;
       const u = b.urgent;
@@ -453,6 +519,7 @@ export function createDemoApi() {
         cancelledBy: null,
         createdAt: mine.acceptAt,
         convId: `conv-${mine.id}`,
+        md: mine.multiDay ? newMultiDay(mine.multiDay, true, mine.acceptAt + 2 * S) : undefined,
       };
       addEvent(b, 'PENDING_PAYMENT', mine.acceptAt);
       addEvent(b, 'CONFIRMED', mine.acceptAt + 2 * S);
@@ -509,6 +576,7 @@ export function createDemoApi() {
       message: p.message,
       expiresAt: iso(p.createdAt + 24 * 3600 * S),
       createdAt: iso(p.createdAt),
+      multiDay: p.multiDay ?? null,
       conversationId: `conv-${p.id}`,
       professional: {
         id: p.proId,
@@ -545,6 +613,7 @@ export function createDemoApi() {
   }
   /** Same rule as the API (BookingsService.actionsFor, DEC-035). */
   function actionsFor(b: Booking): BookingDto['allowedActions'] {
+    if (b.md) return canCancelStaged(b.status) ? ['CANCEL'] : [];
     const base = bookingActionsFor(b.status, b.role);
     const u = b.urgent;
     if (!u) return base;
@@ -552,8 +621,270 @@ export function createDemoApi() {
     if (u.priceChange) return base.filter((a) => a !== 'AWAITING_CONFIRMATION');
     return b.status === 'IN_PROGRESS' && !u.finalPriceSet ? [...base, 'SET_FINAL_PRICE'] : base;
   }
+  // ───── Multi-day jobs (PRODUCT §13, DEC-037) ─────
+
+  function newMultiDay(plan: DemoMultiDayPlan, paid: boolean, paidAt = now()): DemoMultiDay {
+    return {
+      workDays: plan.workDays,
+      stages: plan.stages.map((st, i) => ({
+        id: uid('stage'),
+        seq: i + 1,
+        title: st.title,
+        days: st.days,
+        priceCents: st.priceCents,
+        status: paid ? 'PAID' : 'PENDING_PAYMENT',
+        paidAt: paid ? paidAt : null,
+        startedAt: null,
+        deliveredAt: null,
+        fromChangeOrder: false,
+        payment: null,
+      })),
+      sessions: [],
+      changeOrders: [],
+    };
+  }
+  const stageTotal = (b: Booking, st: DemoStage) =>
+    priceFor(b.categorySlug, st.priceCents).totalCents;
+  function stagedPrice(b: Booking) {
+    const parts = (b.md?.stages ?? []).map((st) => priceFor(b.categorySlug, st.priceCents));
+    const sum = (k: 'serviceCents' | 'clientFeeCents' | 'commissionCents') =>
+      parts.reduce((a, x) => a + x[k], 0);
+    return {
+      serviceCents: sum('serviceCents'),
+      clientFeeCents: sum('clientFeeCents'),
+      totalCents: sum('serviceCents') + sum('clientFeeCents'),
+      commissionCents: sum('commissionCents'),
+      professionalNetCents: sum('serviceCents') - sum('commissionCents'),
+      platformRevenueCents: sum('commissionCents') + sum('clientFeeCents'),
+    };
+  }
+  const STAGE_OPEN: BookingStatus[] = [
+    'PENDING_PAYMENT',
+    'CONFIRMED',
+    'IN_PROGRESS',
+    'AWAITING_CONFIRMATION',
+  ];
+  const CHANGE_OPEN: BookingStatus[] = ['PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS'];
+  function multiDayDto(b: Booking, md: DemoMultiDay): MultiDayDto {
+    releaseDue(b, md);
+    const open = STAGE_OPEN.includes(b.status);
+    const today = workDayOf(new Date(now()));
+    const todaySession = md.sessions.find((x) => x.day === today);
+    const running = md.stages.some((x) => x.status === 'IN_PROGRESS');
+    const isPro = b.role === 'PROFESSIONAL';
+    return {
+      workDays: md.workDays,
+      daysWorked: md.sessions.length,
+      stages: md.stages.map((st) => {
+        const p = priceFor(b.categorySlug, st.priceCents);
+        return {
+          id: st.id,
+          seq: st.seq,
+          title: st.title,
+          days: st.days,
+          status: st.status,
+          serviceCents: p.serviceCents,
+          totalCents: p.totalCents,
+          professionalNetCents: p.professionalNetCents,
+          fromChangeOrder: st.fromChangeOrder,
+          deliveredAt: st.deliveredAt ? iso(st.deliveredAt) : null,
+          autoReleaseAt:
+            st.status === 'AWAITING_CONFIRMATION' && st.deliveredAt
+              ? iso(st.deliveredAt + STAGE_AUTO_RELEASE_MS)
+              : null,
+          allowedActions: stageActionsFor(st, md.stages, b.role, open),
+        };
+      }),
+      sessions: md.sessions.map((x) => ({
+        day: x.day,
+        checkInAt: iso(x.checkInAt),
+        checkOutAt: x.checkOutAt ? iso(x.checkOutAt) : null,
+      })),
+      changeOrders: md.changeOrders
+        .slice()
+        .sort((x, y) => y.createdAt - x.createdAt)
+        .map((c) => ({
+          id: c.id,
+          status: c.status,
+          description: c.description,
+          deltaCents: c.deltaCents,
+          extraDays: c.extraDays,
+          targetStageTitle: md.stages.find((x) => x.id === c.targetStageId)?.title ?? null,
+          createdAt: iso(c.createdAt),
+          answeredAt: c.answeredAt ? iso(c.answeredAt) : null,
+        })),
+      paidCents: md.stages.reduce((a, st) => a + (st.payment?.amountCents ?? 0), 0),
+      releasedCents: md.stages
+        .filter((st) => st.status === 'COMPLETED')
+        .reduce((a, st) => a + stageTotal(b, st), 0),
+      refundedCents: md.stages.reduce((a, st) => a + (st.payment?.refundedCents ?? 0), 0),
+      unpaidCents: open
+        ? md.stages
+            .filter((st) => st.status === 'PENDING_PAYMENT')
+            .reduce((a, st) => a + stageTotal(b, st), 0)
+        : 0,
+      canCheckIn: isPro && open && running && !todaySession,
+      canCheckOut: isPro && open && !!todaySession && !todaySession.checkOutAt,
+      canProposeChange:
+        isPro &&
+        CHANGE_OPEN.includes(b.status) &&
+        !md.changeOrders.some((c) => c.status === 'PROPOSED') &&
+        md.stages.some(isLiveStage),
+    };
+  }
+  /** Booking status follows the stages (same steps as BookingsService.syncStaged). */
+  function syncStaged(b: Booking, md: DemoMultiDay, at: number) {
+    const live = md.stages.filter(isLiveStage);
+    if (b.status === 'PENDING_PAYMENT' && md.stages.some((x) => x.paidAt)) {
+      addEvent(b, 'CONFIRMED', at);
+      b.paidAt = at;
+    }
+    if (
+      b.status === 'CONFIRMED' &&
+      live.some((x) => x.status !== 'PENDING_PAYMENT' && x.status !== 'PAID')
+    )
+      addEvent(b, 'IN_PROGRESS', at);
+    if (
+      b.status === 'IN_PROGRESS' &&
+      live.length > 0 &&
+      live.every((x) => ['AWAITING_CONFIRMATION', 'COMPLETED', 'DISPUTED'].includes(x.status))
+    )
+      addEvent(b, 'AWAITING_CONFIRMATION', at);
+    if (b.status === 'AWAITING_CONFIRMATION' && live.every((x) => x.status === 'COMPLETED'))
+      addEvent(b, 'COMPLETED', at);
+    b.serviceCents = md.stages.reduce((a, x) => a + x.priceCents, 0);
+  }
+  function releaseDue(b: Booking, md: DemoMultiDay) {
+    const t = now();
+    let changed = false;
+    for (const st of md.stages)
+      if (
+        st.status === 'AWAITING_CONFIRMATION' &&
+        st.deliveredAt &&
+        t - st.deliveredAt >= STAGE_AUTO_RELEASE_MS
+      ) {
+        st.status = 'COMPLETED';
+        changed = true;
+      }
+    if (changed) syncStaged(b, md, t);
+  }
+  const payStage = (b: Booking, st: DemoStage, at: number) => {
+    st.status = 'PAID';
+    st.paidAt = at;
+    st.payment = { amountCents: stageTotal(b, st), refundedCents: 0 };
+  };
+  /**
+   * Fictional counterpart. Client story: the pro starts a paid stage 4 s later, delivers it 10 s
+   * after starting, logs the day, and asks for one change order during stage 2. Pro story: the
+   * client confirms each delivered stage and approves (and pays) change orders after 5 s.
+   */
+  function tickMultiDay(b: Booking, t: number) {
+    const md = b.md;
+    if (!md || !STAGE_OPEN.includes(b.status)) return;
+    const proName = b.pro?.name ?? 'Profissional';
+    if (b.role === 'CLIENT') {
+      for (const st of md.stages) {
+        if (st.status === 'IN_PROGRESS' && st.startedAt && t >= st.startedAt + 10 * S) {
+          st.status = 'AWAITING_CONFIRMATION';
+          st.deliveredAt = st.startedAt + 10 * S;
+          const open = md.sessions.find((x) => !x.checkOutAt);
+          if (open) open.checkOutAt = st.deliveredAt;
+          syncStaged(b, md, st.deliveredAt);
+          chat.notify(
+            { type: 'STAGE_DELIVERED', proName, stage: st.title },
+            { screen: 'booking', id: b.id },
+            st.deliveredAt,
+          );
+        }
+      }
+      const next = md.stages.find((st) =>
+        stageActionsFor(st, md.stages, 'PROFESSIONAL', true).includes('START'),
+      );
+      if (next && next.paidAt && t >= next.paidAt + 4 * S) {
+        const at = Math.max(next.paidAt + 4 * S, t - 1);
+        next.status = 'IN_PROGRESS';
+        next.startedAt = at;
+        const day = workDayOf(new Date(at));
+        if (!md.sessions.some((x) => x.day === day))
+          md.sessions.push({ day, checkInAt: at, checkOutAt: null });
+        syncStaged(b, md, at);
+        if (next.seq === 2 && !md.askedChange) {
+          md.askedChange = true;
+          const delta = Math.round((next.priceCents * 0.2) / 1000) * 1000;
+          md.changeOrders.push({
+            id: uid('co'),
+            status: 'PROPOSED',
+            description: 'Massa corrida extra na parede com infiltração',
+            deltaCents: delta,
+            extraDays: 1,
+            targetStageId: null,
+            createdAt: at,
+            answeredAt: null,
+          });
+          chat.notify(
+            { type: 'CHANGE_ORDER_PROPOSED', proName, deltaCents: delta, extraDays: 1 },
+            { screen: 'booking', id: b.id },
+            at,
+          );
+        }
+      }
+      return;
+    }
+    for (const st of md.stages)
+      if (st.status === 'AWAITING_CONFIRMATION' && st.deliveredAt && t >= st.deliveredAt + 5 * S) {
+        st.status = 'COMPLETED';
+        syncStaged(b, md, st.deliveredAt + 5 * S);
+      }
+    for (const c of md.changeOrders)
+      if (c.status === 'PROPOSED' && t >= c.createdAt + 5 * S) {
+        const at = c.createdAt + 5 * S;
+        applyChange(b, md, c, true, at);
+        for (const st of md.stages) if (st.status === 'PENDING_PAYMENT') payStage(b, st, at);
+        syncStaged(b, md, at);
+        chat.notify(
+          { type: 'CHANGE_ORDER_ANSWERED', clientName: b.clientFirstName, approved: true },
+          { screen: 'booking', id: b.id },
+          at,
+        );
+      }
+  }
+  function applyChange(
+    b: Booking,
+    md: DemoMultiDay,
+    c: DemoMultiDay['changeOrders'][number],
+    approve: boolean,
+    at: number,
+  ) {
+    c.status = approve ? 'APPROVED' : 'REJECTED';
+    c.answeredAt = at;
+    if (!approve) return;
+    if (c.deltaCents > 0)
+      md.stages.push({
+        id: uid('stage'),
+        seq: md.stages.length + 1,
+        title: `Aditivo: ${c.description.length > 44 ? `${c.description.slice(0, 43)}…` : c.description}`,
+        days: c.extraDays,
+        priceCents: c.deltaCents,
+        status: 'PENDING_PAYMENT',
+        paidAt: null,
+        startedAt: null,
+        deliveredAt: null,
+        fromChangeOrder: true,
+        payment: null,
+      });
+    else {
+      const target = md.stages.find((x) => x.id === c.targetStageId);
+      if (target) {
+        const before = stageTotal(b, target);
+        target.priceCents += c.deltaCents;
+        if (target.payment) target.payment.refundedCents += before - stageTotal(b, target);
+      }
+    }
+    md.workDays += c.extraDays;
+  }
+
   function bookingDto(b: Booking): BookingDto {
-    const price = priceFor(b.categorySlug, b.serviceCents);
+    const price = b.md ? stagedPrice(b) : priceFor(b.categorySlug, b.serviceCents);
     const a = addresses.find((x) => x.isDefault);
     const paid = [
       'CONFIRMED',
@@ -625,10 +956,12 @@ export function createDemoApi() {
           ? { planId: p.id, label: recurrenceLabel({ frequency: p.frequency, anchor: p.anchor }) }
           : null;
       })(),
+      multiDay: b.md ? multiDayDto(b, b.md) : null,
       canMakeRecurring:
         b.role === 'CLIENT' &&
         b.status === 'COMPLETED' &&
         !b.urgent &&
+        !b.md &&
         !b.planId &&
         !plans.some(
           (p) =>
@@ -908,12 +1241,34 @@ export function createDemoApi() {
       preferredEnd: str(b.preferredEnd),
       createdAt: created,
       status: 'OPEN',
-      scheduled: near.map((p, i) => ({
-        proId: p.id,
-        at: created + [4, 9, 15][i]! * S,
-        priceCents: Math.round((ref * (1 + i * 0.12 + 0.05)) / 500) * 500,
-        message: messages[i] ?? '',
-      })),
+      scheduled: near.map((p, i) => {
+        if (i === 0 && MULTI_DAY_DEMO.includes(slug)) {
+          // Renovation: the closest pro proposes 5 days in 3 stages (PRODUCT §13).
+          const total = Math.round((ref * 6) / 1000) * 1000;
+          const a = Math.round((total * 0.35) / 1000) * 1000;
+          const b2 = Math.round((total * 0.45) / 1000) * 1000;
+          return {
+            proId: p.id,
+            at: created + 4 * S,
+            priceCents: total,
+            message: 'Faço em 5 dias, por etapas: você paga cada etapa antes de ela começar.',
+            multiDay: {
+              workDays: 5,
+              stages: [
+                { title: 'Preparação e proteção', priceCents: a, days: 2 },
+                { title: 'Pintura das paredes', priceCents: b2, days: 2 },
+                { title: 'Acabamento e limpeza', priceCents: total - a - b2, days: 1 },
+              ],
+            },
+          };
+        }
+        return {
+          proId: p.id,
+          at: created + [4, 9, 15][i]! * S,
+          priceCents: Math.round((ref * (1 + i * 0.12 + 0.05)) / 500) * 500,
+          message: messages[i] ?? '',
+        };
+      }),
       proposals: [],
       bookingId: null,
     };
@@ -959,6 +1314,7 @@ export function createDemoApi() {
       cancelledBy: null,
       createdAt: now(),
       convId: `conv-${p.id}`,
+      md: p.multiDay ? newMultiDay(p.multiDay, false) : undefined,
     };
     addEvent(b, 'PENDING_PAYMENT', now());
     bookings.unshift(b);
@@ -1112,6 +1468,12 @@ export function createDemoApi() {
   );
   on('POST', '/bookings/([^/]+)/pay', (m) =>
     withBooking(m[1], (b) => {
+      if (b.md)
+        return fail(
+          409,
+          'STAGED_BOOKING',
+          'Este serviço é feito por etapas: use as ações de cada etapa.',
+        );
       if (b.status !== 'PENDING_PAYMENT') return reply(200, bookingDto(b) as unknown as Body);
       b.paidAt = now();
       const res = move(b, 'CONFIRMED', 'SYSTEM');
@@ -1121,13 +1483,30 @@ export function createDemoApi() {
     }),
   );
   on('POST', '/bookings/([^/]+)/status', (m, body) =>
-    withBooking(m[1], (b) => move(b, body.to as BookingStatus, 'PROFESSIONAL')),
+    withBooking(m[1], (b) =>
+      b.md
+        ? fail(
+            409,
+            'STAGED_BOOKING',
+            'Este serviço é feito por etapas: use as ações de cada etapa.',
+          )
+        : move(b, body.to as BookingStatus, 'PROFESSIONAL'),
+    ),
   );
   on('POST', '/bookings/([^/]+)/confirm', (m) =>
-    withBooking(m[1], (b) => move(b, 'COMPLETED', 'CLIENT')),
+    withBooking(m[1], (b) =>
+      b.md
+        ? fail(
+            409,
+            'STAGED_BOOKING',
+            'Este serviço é feito por etapas: use as ações de cada etapa.',
+          )
+        : move(b, 'COMPLETED', 'CLIENT'),
+    ),
   );
   on('POST', '/bookings/([^/]+)/cancel', (m) =>
     withBooking(m[1], (b) => {
+      if (b.md) return cancelStaged(b, b.md);
       b.cancellationFeeCents =
         b.status === 'PENDING_PAYMENT'
           ? 0
@@ -1422,6 +1801,177 @@ export function createDemoApi() {
     }),
   );
 
+  // ───── Multi-day job routes (DEC-037) ─────
+  function cancelStaged(b: Booking, md: DemoMultiDay): Res {
+    if (!canCancelStaged(b.status))
+      return fail(409, 'BOOKING_INVALID_TRANSITION', 'Esta ação não é possível no status atual.');
+    const t = now();
+    const plan = cancelStages({
+      stages: md.stages.map((st) => ({
+        id: st.id,
+        status: st.status,
+        priceCents: st.priceCents,
+        totalCents: stageTotal(b, st) - (st.payment?.refundedCents ?? 0),
+        startedAt: st.startedAt ? new Date(st.startedAt) : null,
+      })),
+      actor: b.role,
+      now: new Date(t),
+      scheduledStart: new Date(b.scheduledStart),
+    });
+    for (const out of plan.stages) {
+      const st = md.stages.find((x) => x.id === out.id);
+      if (!st) continue;
+      st.status = out.to;
+      if (out.refundCents > 0 && st.payment) st.payment.refundedCents += out.refundCents;
+    }
+    b.cancellationFeeCents = plan.feeCents;
+    b.cancelledBy = b.role;
+    addEvent(b, 'CANCELLED', t);
+    return reply(200, bookingDto(b) as unknown as Body);
+  }
+  const withStaged = (
+    id: string | undefined,
+    role: 'CLIENT' | 'PROFESSIONAL',
+    fn: (b: Booking, md: DemoMultiDay) => Res,
+  ) =>
+    withBooking(id, (b) => {
+      if (b.role !== role) return fail(404, 'BOOKING_NOT_FOUND', 'Agendamento não encontrado.');
+      if (!b.md) return fail(409, 'NOT_STAGED', 'Este agendamento não é um serviço por etapas.');
+      releaseDue(b, b.md);
+      const r = fn(b, b.md);
+      return r;
+    });
+  const stageAct = (
+    b: Booking,
+    md: DemoMultiDay,
+    stageId: string | undefined,
+    action: StageAction,
+    apply: (st: DemoStage, t: number) => void,
+  ): Res => {
+    const st = md.stages.find((x) => x.id === stageId);
+    if (!st) return fail(404, 'STAGE_NOT_FOUND', 'Etapa não encontrada.');
+    if (!stageActionsFor(st, md.stages, b.role, STAGE_OPEN.includes(b.status)).includes(action))
+      return action === 'START' && st.status === 'PAID'
+        ? fail(409, 'STAGE_OUT_OF_ORDER', 'Termine a etapa anterior antes de começar esta.')
+        : fail(409, 'STAGE_INVALID_STATE', 'Esta ação não é possível nesta etapa agora.');
+    const t = now();
+    apply(st, t);
+    syncStaged(b, md, t);
+    return reply(200, bookingDto(b) as unknown as Body);
+  };
+  on('POST', '/bookings/([^/]+)/stages/pay', (m, body) =>
+    withStaged(m[1], 'CLIENT', (b, md) => {
+      if (!CHANGE_OPEN.includes(b.status))
+        return fail(409, 'BOOKING_INVALID_TRANSITION', 'Este serviço não aceita pagamentos agora.');
+      const t = now();
+      for (const st of md.stages)
+        if (st.status === 'PENDING_PAYMENT' && (!body.stageId || st.id === body.stageId))
+          payStage(b, st, t);
+      syncStaged(b, md, t);
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/stages/([^/]+)/start', (m) =>
+    withStaged(m[1], 'PROFESSIONAL', (b, md) =>
+      stageAct(b, md, m[2], 'START', (st, t) => {
+        st.status = 'IN_PROGRESS';
+        st.startedAt = t;
+      }),
+    ),
+  );
+  on('POST', '/bookings/([^/]+)/stages/([^/]+)/deliver', (m) =>
+    withStaged(m[1], 'PROFESSIONAL', (b, md) =>
+      stageAct(b, md, m[2], 'DELIVER', (st, t) => {
+        st.status = 'AWAITING_CONFIRMATION';
+        st.deliveredAt = t;
+      }),
+    ),
+  );
+  on('POST', '/bookings/([^/]+)/stages/([^/]+)/confirm', (m) =>
+    withStaged(m[1], 'CLIENT', (b, md) =>
+      stageAct(b, md, m[2], 'CONFIRM', (st) => {
+        st.status = 'COMPLETED';
+      }),
+    ),
+  );
+  on('POST', '/bookings/([^/]+)/stages/([^/]+)/dispute', (m, body) =>
+    withStaged(m[1], 'CLIENT', (b, md) => {
+      if (str(body.reason).trim().length < 10)
+        return fail(422, 'VALIDATION_FAILED', 'Conte o que aconteceu (mínimo 10 letras).');
+      return stageAct(b, md, m[2], 'DISPUTE', (st) => {
+        st.status = 'DISPUTED';
+      });
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/check-in', (m) =>
+    withStaged(m[1], 'PROFESSIONAL', (b, md) => {
+      if (!md.stages.some((x) => x.status === 'IN_PROGRESS'))
+        return fail(409, 'NO_STAGE_RUNNING', 'Comece uma etapa antes de registrar a chegada.');
+      const t = now();
+      const day = workDayOf(new Date(t));
+      if (md.sessions.some((x) => x.day === day))
+        return fail(409, 'ALREADY_CHECKED_IN', 'A chegada de hoje já foi registrada.');
+      md.sessions.push({ day, checkInAt: t, checkOutAt: null });
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/check-out', (m) =>
+    withStaged(m[1], 'PROFESSIONAL', (b, md) => {
+      const today = md.sessions.find((x) => x.day === workDayOf(new Date(now())) && !x.checkOutAt);
+      if (!today) return fail(409, 'NOT_CHECKED_IN', 'Registre a chegada de hoje antes da saída.');
+      today.checkOutAt = now();
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/change-orders', (m, body) =>
+    withStaged(m[1], 'PROFESSIONAL', (b, md) => {
+      const parsed = createChangeOrderSchema.safeParse(body);
+      if (!parsed.success)
+        return fail(
+          422,
+          'VALIDATION_FAILED',
+          parsed.error.issues[0]?.message ?? 'Dados inválidos.',
+        );
+      const c = parsed.data;
+      if (!CHANGE_OPEN.includes(b.status))
+        return fail(409, 'CHANGE_NOT_ALLOWED', 'Não é possível propor aditivo agora.');
+      if (md.changeOrders.some((x) => x.status === 'PROPOSED'))
+        return fail(409, 'CHANGE_PENDING', 'Já existe um aditivo aguardando o cliente.');
+      if (c.deltaCents < 0) {
+        const target = md.stages.find((x) => x.id === c.targetStageId);
+        if (!target || !canReduceStage(target, c.deltaCents))
+          return fail(
+            409,
+            'STAGE_NOT_REDUCIBLE',
+            'Só dá para reduzir uma etapa que ainda não começou, e ela precisa continuar valendo pelo menos R$ 10.',
+          );
+      }
+      md.changeOrders.push({
+        id: uid('co'),
+        status: 'PROPOSED',
+        description: c.description,
+        deltaCents: c.deltaCents,
+        extraDays: c.extraDays,
+        targetStageId: c.deltaCents < 0 ? (c.targetStageId ?? null) : null,
+        createdAt: now(),
+        answeredAt: null,
+      });
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+  on('POST', '/bookings/([^/]+)/change-orders/([^/]+)/answer', (m, body) =>
+    withStaged(m[1], 'CLIENT', (b, md) => {
+      const c = md.changeOrders.find((x) => x.id === m[2]);
+      if (!c) return fail(404, 'CHANGE_NOT_FOUND', 'Aditivo não encontrado.');
+      if (c.status !== 'PROPOSED')
+        return fail(409, 'CHANGE_ALREADY_ANSWERED', 'Este aditivo já foi respondido.');
+      const t = now();
+      applyChange(b, md, c, body.approve === true, t);
+      syncStaged(b, md, t);
+      return reply(200, bookingDto(b) as unknown as Body);
+    }),
+  );
+
   on('GET', '/bookings/([^/]+)/conversation', (m) =>
     withBooking(m[1], (b) => {
       if (!b.convId) {
@@ -1523,6 +2073,18 @@ export function createDemoApi() {
       priceCents: Number(b.priceCents),
       proposedStart: str(b.proposedStart),
       message: str(b.message),
+      multiDay: (() => {
+        const md = b.multiDay as { workDays?: unknown; stages?: unknown } | undefined;
+        if (!md || typeof md.workDays !== 'number') return undefined;
+        const stages = stagesFromJson(md.stages);
+        const planned = planStages(Number(b.priceCents), {
+          workDays: md.workDays,
+          stages: stages ?? undefined,
+        });
+        return planned.ok && planned.stages
+          ? { workDays: md.workDays, stages: planned.stages }
+          : undefined;
+      })(),
       createdAt: t,
       status: 'SENT',
       acceptAt: t + 8 * S,

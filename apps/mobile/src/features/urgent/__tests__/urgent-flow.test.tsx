@@ -239,6 +239,7 @@ function urgentBooking(
     professional: { id: 'p1', displayName: 'Caio Barros', avatarUrl: null, verified: true },
     recurring: null,
     canMakeRecurring: false,
+    multiDay: null,
     viewerRole: 'CLIENT',
     allowedActions: ['CANCEL'],
     cancellationFeeCents: null,

@@ -1,4 +1,10 @@
-import { formatBRL, formatSaoPaulo, type ProposalDto } from '@ajeita/shared';
+import {
+  formatBRL,
+  formatSaoPaulo,
+  multiDaySummary,
+  type ProposalDto,
+  type ProposalStagesDto,
+} from '@ajeita/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
@@ -177,7 +183,11 @@ export default function RequestScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Info icon="Clock" text={`Pode ir ${formatSaoPaulo(p.proposedStart)}`} />
+                  <Info
+                    icon="Clock"
+                    text={`${p.multiDay ? 'Começa' : 'Pode ir'} ${formatSaoPaulo(p.proposedStart)}`}
+                  />
+                  {p.multiDay ? <ProposalStages md={p.multiDay} /> : null}
                   {p.message ? (
                     <Text variant="bodySm" tone="secondary">
                       “{p.message}”
@@ -244,7 +254,47 @@ export default function RequestScreen() {
   );
 }
 
-function Info({ icon, text }: { icon: 'CalendarBlank' | 'MapPin' | 'Clock'; text: string }) {
+/** Work days and stages of a multi-day proposal (PRODUCT §13). */
+function ProposalStages({ md }: { md: ProposalStagesDto }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: t.space[2] }}>
+      <Info icon="ListChecks" text={multiDaySummary(md.workDays, md.stages.length)} />
+      {md.stages.length > 1 ? (
+        <View
+          style={{
+            gap: t.space[1],
+            paddingLeft: t.space[3],
+            borderLeftWidth: 2,
+            borderLeftColor: t.colors.border,
+          }}
+        >
+          {md.stages.map((s, i) => (
+            <View key={i} style={{ flexDirection: 'row', gap: t.space[2] }}>
+              <Text variant="bodySm" style={{ flex: 1 }}>
+                {i + 1}. {s.title} · {s.days} {s.days === 1 ? 'dia' : 'dias'}
+              </Text>
+              <Text variant="bodySm" tabular>
+                {formatBRL(s.priceCents)}
+              </Text>
+            </View>
+          ))}
+          <Text variant="caption" tone="secondary">
+            Você paga cada etapa antes de ela começar; o valor fica retido até você confirmar.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Info({
+  icon,
+  text,
+}: {
+  icon: 'CalendarBlank' | 'MapPin' | 'Clock' | 'ListChecks';
+  text: string;
+}) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', gap: t.space[2], alignItems: 'center' }}>

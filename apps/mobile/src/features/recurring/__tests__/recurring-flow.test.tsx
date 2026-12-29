@@ -75,6 +75,7 @@ function booking(over: Partial<BookingDto> = {}): BookingDto {
     urgent: null,
     recurring: null,
     canMakeRecurring: true,
+    multiDay: null,
     category: { slug: 'diarista', name: 'Diarista', icon: 'Broom' },
     title: 'Faxina completa',
     scheduledStart: new Date(Date.now() - 2 * DAY).toISOString(),

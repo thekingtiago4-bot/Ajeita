@@ -103,6 +103,21 @@ Rotas: `POST /v1/recurring-plans`, `GET /v1/recurring-plans?as=client|pro`, `GET
 `POST /v1/recurring-plans/:id/pause|resume|cancel|skip` (cliente), `.../decline|end` (profissional). Evento de tempo
 real `recurring.updated`.
 
+### Serviços de vários dias
+
+Dentro do módulo `orders` (DEC-037). `bookings.work_days` não nulo marca um serviço por etapas; `booking_stages`
+(seq, título, dias, preço/taxa/comissão por etapa, status próprio, datas de pagamento/início/entrega),
+`work_sessions` (um registro por dia de São Paulo) e `change_orders` (aditivos; no máximo um `PROPOSED` por
+agendamento). `payments` e `disputes` ganham `stage_id`. `StagesService` executa as ações sob o lock
+`booking:<id>`; `BookingsService.syncStaged` faz o status do agendamento seguir as etapas; `releaseDue` libera
+etapas entregues há 48 h na leitura. Regras puras em `@ajeita/shared/multiday` (`planStages`, `stageActionsFor`,
+`cancelStages`, `canReduceStage`) — as mesmas usadas pelo app e pela demonstração.
+
+Rotas: `POST /v1/bookings/:id/stages/pay` (cliente; uma etapa ou todas),
+`POST /v1/bookings/:id/stages/:stageId/start|deliver` (profissional), `.../confirm|dispute` (cliente),
+`POST /v1/bookings/:id/check-in|check-out` (profissional), `POST /v1/bookings/:id/change-orders` (profissional),
+`POST /v1/bookings/:id/change-orders/:changeId/answer` (cliente). `GET /v1/bookings/:id` traz `multiDay`.
+
 ## 5. Geolocalização
 
 - Coordenadas como `geography(Point, 4326)` (PostGIS), com índice GiST.

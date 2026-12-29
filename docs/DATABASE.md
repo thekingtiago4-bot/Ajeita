@@ -41,6 +41,11 @@ PostgreSQL 16 + PostGIS 3 + extensão `citext`. Schema em `packages/db/prisma/sc
 - **Proposal** — `id, requestId, professionalId, priceCents, proposedStart, message, status (SENT/ACCEPTED/DECLINED/WITHDRAWN/EXPIRED), expiresAt`. Único (`requestId, professionalId`).
 - **Booking** — `id, clientId, professionalId, categoryId, requestId?, proposalId?, packageId?, scheduledStart, addressId, location, priceCents, clientFeeCents, commissionCents, status (ver ARCHITECTURE), statusHistory (tabela BookingEvent), cancelledBy?, cancellationFeeCents?`.
 - **BookingEvent** — `bookingId, fromStatus, toStatus, actorId, at, meta jsonb` (auditoria de transições).
+- **Proposal (vários dias)** — `workDays` (padrão 1) e `stages jsonb?` (etapas propostas: título, valor, dias).
+- **Booking (vários dias)** — `workDays?` (não nulo = serviço por etapas, DEC-037).
+- **BookingStage** — `bookingId, seq, title, days, priceCents, clientFeeCents, commissionCents, status (PENDING_PAYMENT/PAID/IN_PROGRESS/AWAITING_CONFIRMATION/COMPLETED/DISPUTED/REFUNDED/CANCELLED), changeOrderId? (único), paidAt, startedAt, deliveredAt, completedAt, refundedCents, cancellationFeeCents`. Único (`bookingId, seq`); CHECK `paid_at` obrigatório fora de PENDING_PAYMENT/CANCELLED.
+- **WorkSession** — `bookingId, day (date, dia de São Paulo), checkInAt, checkOutAt?`. Único (`bookingId, day`); CHECK saída ≥ chegada.
+- **ChangeOrder** — aditivo: `bookingId, description, deltaCents (≠ 0), extraDays, targetStageId?, status (PROPOSED/APPROVED/REJECTED), answeredAt`. Índice único parcial: um `PROPOSED` por agendamento.
 - **DispatchOffer** (urgente) — `bookingId, professionalId, wave, offeredAt, respondedAt, response`.
 
 ### Comunicação
@@ -51,11 +56,11 @@ PostgreSQL 16 + PostGIS 3 + extensão `citext`. Schema em `packages/db/prisma/sc
 
 ### Dinheiro
 
-- **Payment** — `id, bookingId, provider, providerPaymentId, method (PIX/CARD), amountCents, status (PENDING/AUTHORIZED/CAPTURED/REFUNDED/PARTIALLY_REFUNDED/FAILED), idempotencyKey (único)`.
+- **Payment** — `id, bookingId, stageId?, provider, providerPaymentId, method (PIX/CARD), amountCents, status (PENDING/AUTHORIZED/CAPTURED/REFUNDED/PARTIALLY_REFUNDED/FAILED), idempotencyKey (único)`.
 - **LedgerEntry** — razão contábil de partidas dobradas: `id, bookingId?, account (CLIENT_PAYABLE/PRO_RECEIVABLE/PLATFORM_REVENUE/ESCROW/REFUNDS), direction (DEBIT/CREDIT), amountCents, createdAt`. Soma por transação = 0.
 - **Payout** — `professionalId, amountCents, status, provider, providerRef, scheduledFor, paidAt`.
 - **WebhookEvent** — `provider, eventId (único), payload jsonb, processedAt` (idempotência).
-- **Dispute** — `bookingId, openedById, reason, description, status, resolution, refundCents, resolvedById`.
+- **Dispute** — `bookingId, stageId?, openedById, reason, description, status, resolution, refundCents, resolvedById`.
 
 ### Reputação e moderação
 

@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-12-28. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C parte 1 (plano recorrente) e 7 concluídas._
+_Atualizado em 2026-12-29. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recorrente e serviços de vários dias) e 7 concluídas._
 
 ## Resumo
 
@@ -11,7 +11,8 @@ _Atualizado em 2026-12-28. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C parte 1 (pla
 | 6B — chamado urgente (despacho em ondas) | ✅ partes 1 e 2 |
 | 7 — chat, notificações e tempo real      | ✅ concluída    |
 | 6C — recorrência (parte 1)               | ✅ concluída    |
-| 6C — vários dias (parte 2)               | ⏭️ próxima      |
+| 6C — vários dias (parte 2)               | ✅ concluída    |
+| 8 — pagamentos (sandbox)                 | ⏭️ próxima      |
 
 ## Funcionalidades concluídas
 
@@ -78,9 +79,19 @@ _Atualizado em 2026-12-28. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C parte 1 (pla
 
 **Sprint 6C (parte 1 — plano recorrente, 2026-12-28, DEC-036):** no agendamento concluído aparece "Repetir este serviço" com Toda semana / A cada 15 dias / Todo mês e as próximas 3 datas; "Criar plano" abre a tela do plano (frequência em texto — "A cada 15 dias · terça-feira às 11h" —, profissional, valor por visita, próximas datas com estado: aguardando pagamento, será agendado, você pulou, profissional não pode, horário ocupado). Cliente pula uma data (só sem pagamento), pausa, retoma e encerra sem multa; cada data é um agendamento normal com o atalho "Parte do seu plano". Profissional vê "Clientes fixos" na Agenda, recusa uma data com ≥ 7 dias ("Não posso nesta data") e pode encerrar. API: módulo `recurring` (gera 14 dias à frente por timer e na leitura, idempotente sob concorrência, conflito de horário → data ocupada + aviso com atalho para outros profissionais), 4 notificações novas, evento de tempo real `recurring.updated`. Mensal = mesma semana do mês (1ª terça…). Demonstração do Pages com as duas histórias (cliente cria e pula; profissional tem a "Marina" como cliente fixa). Telas: `docs/screens/recurring/01…06`.
 
+**Sprint 6C (parte 2 — serviços de vários dias, 2026-12-29, DEC-037):** na proposta o profissional escolhe "Um dia" ou "Vários dias", o prazo e, se quiser, "Dividir em etapas" (até 8, nome/valor/dias; o total é a soma). O cliente vê "5 dias · 3 etapas" com a lista na proposta. No agendamento: cartão "Dia X de N" com Pago / Liberado ao profissional / Reembolsado / Falta pagar; cada etapa com selo e ação — o cliente paga uma etapa ou todas (Pix/cartão simulados), confirma a etapa entregue ou contesta com motivo (sem travar as outras); sem resposta, libera em 48 h. O profissional começa as etapas em ordem, conclui, registra chegada/saída no "Diário de obra" (uma vez por dia) e propõe aditivos (aumenta → nova etapa a pagar; diminui → etapa não iniciada, com reembolso), que o cliente aprova ou recusa. "Encerrar o serviço" mostra o cálculo proporcional (etapas concluídas pagas, não iniciadas reembolsadas, taxa só sobre a etapa em andamento). API: `StagesService` com 9 rotas, 3 tabelas novas (`booking_stages`, `work_sessions`, `change_orders`) + `stage_id` em pagamentos e disputas, CHECKs e índice único parcial, status do agendamento segue as etapas, 5 notificações novas. Demonstração do Pages: pedido de **Pintor** (ou Pedreiro) recebe proposta de 5 dias em 3 etapas e o profissional fictício trabalha, entrega e pede um aditivo; no modo profissional, proposta por etapas é aceita e paga pelo cliente fictício, que confirma as entregas e aprova aditivos. Telas: `docs/screens/multiday/01…07`.
+
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
+## Testes executados (saída real, 2026-12-29, após a Sprint 6C parte 2)
+
+- `pnpm turbo run build lint typecheck test test:integration --force` → `Tasks: 25 successful, 25 total` (lint: 0 erros; os 2 avisos antigos de `console` em `apps/api/perf/search.perf.ts`).
+- tokens: `Tests 28 passed (28)` · shared: `Tests 110 passed (110)` (8 novos: plano de etapas e erros de soma/dias, ordem de início, contestação não trava, cancelamento proporcional com taxa na etapa em andamento e no início < 2 h, redução de etapa) · API unit: `Tests 18 passed (18)` · API integração (PostGIS): `Tests 99 passed (99)` (6 novos em `multiday.int.test.ts`: validação e DTO; fluxo completo com diário, 2º dia, contestação e liberação em 48 h; conclusão com +1 serviço; aditivos positivo, negativo com reembolso, respostas simultâneas e recusa; cancelamento proporcional; cancelamento pelo profissional, IDOR e `NOT_STAGED`) · mobile: `Tests: 66 passed, 66 total` (proposta por etapas, pagar/contestar etapa, aprovar aditivo + prévia proporcional, diário e aditivo do profissional; histórias da demonstração para cliente e profissional).
+- `pnpm audit --prod --audit-level high` → primeiro `4 high (2 ignored)`, código 1: 2 alertas **novos** do `node-forge` 1.4.4 (GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr) via `expo > @expo/cli` (ferramenta de desenvolvimento). Corrigido com override `node-forge@<1.5.0: 1.5.0` → `16 vulnerabilities found · Severity: 1 low | 13 moderate | 2 high (2 ignored)`, código 0; `expo --version` → `58.1.22`.
+- `pnpm format:check` → `All matched files use Prettier code style!`
+- Playwright na demonstração (390×844): cliente (pedido de pintura → proposta de 5 dias em 3 etapas → pagar etapa 1 → profissional começa e entrega → confirmar → pagar o resto → aditivo aprovado vira etapa 4 → prévia do encerramento) e profissional (proposta em 2 etapas → cliente aceita e paga → começar etapa → chegada/saída no diário); zero erros no console.
 
 ## Testes executados (saída real, 2026-12-28, após a Sprint 6C parte 1)
 
@@ -141,6 +152,7 @@ _Atualizado em 2026-12-28. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C parte 1 (pla
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
 - Plano recorrente: sem cobrança automática 48 h antes (cartão salvo/Pix — Sprint 8); cada data é paga no app como um agendamento comum. Substituto para uma data é um atalho para a categoria, sem convite automático. Geração por timer no processo — com várias instâncias vira job (BullMQ).
+- Vários dias: pagamento por etapa é simulado (escrow real, sinal para material e repasse por etapa na Sprint 8); etapa contestada fica parada até o painel admin (Sprint 9); liberação em 48 h é avaliada na leitura (vira job BullMQ na Sprint 8); sem fotos no diário de obra (precisa de armazenamento de arquivos — MinIO/S3 em produção).
 - Modo escuro definido nos tokens, mas desativado no app (`userInterfaceStyle: light`).
 
 ## Ambiente local (sessões de nuvem do Claude)
@@ -154,8 +166,8 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 6C parte 2 (vários dias)
+## Próxima tarefa prioritária — Sprint 8 (pagamentos em sandbox)
 
-1. Serviços de vários dias com sessões por dia, etapas, aditivos e cancelamento proporcional (PRODUCT §13).
-2. Depois: Sprint 8 (pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md`, jobs BullMQ para ondas, confirmação em 48 h e expirações).
-3. Pendências que dependem de autorização do dono: provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), contato com Asaas/Pagar.me, busca INPI do nome.
+1. Pagamentos com o provedor escolhido em `docs/PAYMENT_PROVIDERS.md` **em sandbox**: Pix dinâmico, cartão tokenizado, webhooks idempotentes, razão de partidas dobradas, escrow por agendamento e por etapa, repasse após confirmação/48 h.
+2. Jobs BullMQ (Redis): ondas do urgente, liberação em 48 h (agendamento e etapa), expirações, geração do plano recorrente.
+3. Pendências que dependem de autorização do dono: conta sandbox do provedor (Asaas/Pagar.me), provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), busca INPI do nome.

@@ -42,7 +42,10 @@ import { PaperPlaneRightIcon as PaperPlaneRight } from 'phosphor-react-native/sr
 import { PencilSimpleIcon as PencilSimple } from 'phosphor-react-native/src/icons/PencilSimple';
 import { PipeIcon as Pipe } from 'phosphor-react-native/src/icons/Pipe';
 import { PlantIcon as Plant } from 'phosphor-react-native/src/icons/Plant';
+import { ListChecksIcon as ListChecks } from 'phosphor-react-native/src/icons/ListChecks';
+import { MinusIcon as Minus } from 'phosphor-react-native/src/icons/Minus';
 import { PlusIcon as Plus } from 'phosphor-react-native/src/icons/Plus';
+import { SignInIcon as SignIn } from 'phosphor-react-native/src/icons/SignIn';
 import { QuestionIcon as Question } from 'phosphor-react-native/src/icons/Question';
 import { ReceiptIcon as Receipt } from 'phosphor-react-native/src/icons/Receipt';
 import { RulerIcon as Ruler } from 'phosphor-react-native/src/icons/Ruler';
@@ -105,7 +108,10 @@ export const icons = {
   PencilSimple,
   Pipe,
   Plant,
+  ListChecks,
+  Minus,
   Plus,
+  SignIn,
   Question,
   Receipt,
   Ruler,

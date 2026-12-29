@@ -219,6 +219,8 @@ Prevenção e resposta:
 - **Cancelamento proporcional**: etapas concluídas são pagas; etapas não iniciadas são reembolsadas; taxa de cancelamento só sobre a etapa em andamento.
 - **Disputas por etapa**, sem travar o restante do serviço.
 
+> **Implementado (2026-12-29, DEC-037):** proposta com prazo e até 8 etapas; pagamento por etapa (uma ou todas) retido e liberado na confirmação ou em 48 h; "Diário de obra" com chegada/saída por dia; aditivos que aumentam (nova etapa) ou diminuem (etapa não iniciada, com reembolso); contestação por etapa; encerramento proporcional. Sinal para material fica para a Sprint 8 (pagamentos).
+
 ## 14. Serviço recorrente (MVP — Sprint 6C, DEC-029)
 
 - Depois de um serviço concluído, o cliente pode transformar o atendimento em **plano**: "toda semana", "a cada 15 dias" ou "todo mês", no mesmo dia e horário.

@@ -96,6 +96,13 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Profissional vê só bairro e primeiro nome do cliente no plano; endereço completo continua só no agendamento pago.
 - Geração idempotente sob concorrência (lock por plano + índice único), testada com leituras simultâneas; nada é cobrado automaticamente (DEC-036).
 
+### Sprint 6C — serviços de vários dias
+
+- Etapas, diário e aditivos de outro agendamento → 404; cada ação exige o papel certo (cliente paga/confirma/contesta/responde aditivo; profissional começa/entrega/registra dia/propõe aditivo) — testado, inclusive IDOR.
+- Toda ação roda sob lock do agendamento; resposta a aditivo com compare-and-set (respostas simultâneas testadas: uma vence, a outra recebe 409).
+- Integridade no banco: CHECKs de valores, reembolso ≤ valor, dias, `paid_at` obrigatório para etapa paga, ordem de check-in/out, um aditivo pendente por agendamento (índice único parcial), um registro por dia.
+- Pagamento por etapa idempotente (`stage:<id>:capture`); nenhuma cobrança real (sandbox, DEC-037).
+
 ### Dependências com alerta (revisado em 2026-12-27)
 
 - `mysql2` (via Prisma CLI, GHSA-f763-mv98-7rv9, alta): só afeta MySQL — usamos PostgreSQL. Forçado 3.27.0 por override.

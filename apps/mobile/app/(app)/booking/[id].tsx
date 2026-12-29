@@ -1,6 +1,7 @@
 import {
   type BookingDto,
   calculateCancellationFee,
+  cancelStages,
   formatBRL,
   formatSaoPaulo,
 } from '@ajeita/shared';
@@ -11,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useOpenBookingConversation } from '@/features/messaging/useMessaging';
 import { bookingStatusLabel, TIMELINE } from '@/features/orders/labels';
 import { useBooking, useBookingCommand } from '@/features/orders/useOrders';
+import { MultiDaySection } from '@/features/multiday/MultiDaySection';
 import { MakeRecurringCard, PlanLink } from '@/features/recurring/MakeRecurringCard';
 import { UrgentBookingSection } from '@/features/urgent/UrgentBookingSection';
 import { ApiError } from '@/lib/api-client';
@@ -78,8 +80,24 @@ export default function BookingScreen() {
       : cmd.error
         ? 'Não foi possível concluir a ação.'
         : null;
-  const cancelPreview =
-    b.status === 'PENDING_PAYMENT'
+  // Multi-day job: proportional preview with the same rule as the API (PRODUCT §13).
+  const stagedPreview = b.multiDay
+    ? cancelStages({
+        stages: b.multiDay.stages.map((s) => ({
+          id: s.id,
+          status: s.status,
+          priceCents: s.serviceCents,
+          totalCents: s.totalCents,
+          startedAt: s.status === 'IN_PROGRESS' ? new Date(0) : null,
+        })),
+        actor: b.viewerRole,
+        now: new Date(),
+        scheduledStart: b.scheduledStart ? new Date(b.scheduledStart) : new Date(),
+      })
+    : null;
+  const cancelPreview = stagedPreview
+    ? stagedPreview.feeCents
+    : b.status === 'PENDING_PAYMENT'
       ? 0
       : calculateCancellationFee({
           actor: b.viewerRole,
@@ -187,8 +205,9 @@ export default function BookingScreen() {
         <PlanLink b={b} />
         <UrgentBookingSection b={b} />
         <MakeRecurringCard b={b} />
+        <MultiDaySection b={b} />
 
-        {b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && reachedIndex >= 0 ? (
+        {!b.multiDay && b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && reachedIndex >= 0 ? (
           <Card>
             <View style={{ gap: t.space[3] }}>
               {TIMELINE.map((s, i) => {
@@ -359,13 +378,21 @@ export default function BookingScreen() {
           confirmCancel ? (
             <Card variant="flat">
               <View style={{ gap: t.space[3] }}>
-                <Text variant="bodyStrong">Cancelar este agendamento?</Text>
+                <Text variant="bodyStrong">
+                  {b.multiDay ? 'Encerrar o serviço agora?' : 'Cancelar este agendamento?'}
+                </Text>
                 <Text variant="bodySm" tone="secondary">
-                  {cancelPreview > 0
-                    ? `Pela política de cancelamento, será cobrada uma taxa de ${formatBRL(cancelPreview)}, repassada ao profissional.`
-                    : isClient
-                      ? 'Sem custo: você recebe o valor integral de volta.'
-                      : 'O cliente recebe o valor integral de volta. Cancelamentos frequentes afetam sua posição nas buscas.'}
+                  {stagedPreview
+                    ? `Etapas concluídas ou entregues ficam pagas ao profissional. ${
+                        isClient
+                          ? `Você recebe ${formatBRL(stagedPreview.refundCents)} de volta`
+                          : `O cliente recebe ${formatBRL(stagedPreview.refundCents)} de volta`
+                      }${stagedPreview.feeCents > 0 ? `; taxa de ${formatBRL(stagedPreview.feeCents)} sobre a etapa em andamento` : ''}.`
+                    : cancelPreview > 0
+                      ? `Pela política de cancelamento, será cobrada uma taxa de ${formatBRL(cancelPreview)}, repassada ao profissional.`
+                      : isClient
+                        ? 'Sem custo: você recebe o valor integral de volta.'
+                        : 'O cliente recebe o valor integral de volta. Cancelamentos frequentes afetam sua posição nas buscas.'}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: t.space[2] }}>
                   <View style={{ flex: 1 }}>
@@ -392,7 +419,7 @@ export default function BookingScreen() {
             </Card>
           ) : (
             <Button
-              label="Cancelar agendamento"
+              label={b.multiDay ? 'Encerrar o serviço' : 'Cancelar agendamento'}
               variant="ghost"
               fullWidth
               onPress={() => setConfirmCancel(true)}
