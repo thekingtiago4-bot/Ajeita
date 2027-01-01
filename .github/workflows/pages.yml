@@ -41,7 +41,7 @@ jobs:
         run: infra/pages/build-site.sh
         env:
           PAGES_BASE: /${{ github.event.repository.name }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
