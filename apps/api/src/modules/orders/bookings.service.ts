@@ -1,4 +1,11 @@
-import { HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   assertTransition,
   type BookingAction,
@@ -27,6 +34,7 @@ import {
 import { Prisma } from '@ajeita/db';
 import { type z } from 'zod';
 import { AppError } from '../../common/app-error.js';
+import { ENV, type Env } from '../../config/env.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
@@ -95,7 +103,8 @@ const ADDRESS_VISIBLE_TO_PRO: BookingStatus[] = [
 ];
 
 @Injectable()
-export class BookingsService implements OnModuleInit {
+export class BookingsService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger('BookingsService');
   /** What a capture changed, from the payment transaction to the post-commit side effects. */
   private readonly captured = new Map<
     string,
@@ -108,10 +117,52 @@ export class BookingsService implements OnModuleInit {
     private readonly conversations: ConversationsService,
     private readonly realtime: RealtimeGateway,
     private readonly payments: PaymentsService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
+
+  private sweeper: NodeJS.Timeout | null = null;
+
+  onModuleDestroy(): void {
+    if (this.sweeper) clearInterval(this.sweeper);
+  }
+
+  /**
+   * Releases money that is due even if nobody opens the booking (DEC-039): one-visit bookings and
+   * stages delivered 48 h ago without a dispute. Idempotent (locks + status checks inside).
+   */
+  async sweepDue(now = new Date()): Promise<number> {
+    const bookingCutoff = new Date(now.getTime() - BOOKING_AUTO_RELEASE_MS);
+    const stageCutoff = new Date(now.getTime() - STAGE_AUTO_RELEASE_MS);
+    const [single, staged] = await Promise.all([
+      this.prisma.db.booking.findMany({
+        where: {
+          workDays: null,
+          status: 'AWAITING_CONFIRMATION',
+          deliveredAt: { lte: bookingCutoff },
+        },
+        select: { id: true },
+        take: 200,
+      }),
+      this.prisma.db.bookingStage.findMany({
+        where: { status: 'AWAITING_CONFIRMATION', deliveredAt: { lte: stageCutoff } },
+        distinct: ['bookingId'],
+        select: { bookingId: true },
+        take: 200,
+      }),
+    ]);
+    for (const b of single) await this.autoComplete(b.id);
+    for (const s of staged) await this.releaseDue(s.bookingId);
+    return single.length + staged.length;
+  }
 
   /** A captured payment confirms the booking or marks its stages paid (DEC-038). */
   onModuleInit(): void {
+    if (this.env.NODE_ENV !== 'test') {
+      this.sweeper = setInterval(() => {
+        this.sweepDue().catch((e: unknown) => this.log.error(`release sweep failed: ${String(e)}`));
+      }, 60_000);
+      this.sweeper.unref();
+    }
     this.payments.registerCaptureHandler({
       inTx: async (tx, p) => {
         const b = await tx.booking.findUniqueOrThrow({
@@ -762,6 +813,7 @@ export class BookingsService implements OnModuleInit {
         description: `Ajeita · ${b.category.name}`,
       },
       input,
+      userId,
     );
     return this.get(userId, id);
   }

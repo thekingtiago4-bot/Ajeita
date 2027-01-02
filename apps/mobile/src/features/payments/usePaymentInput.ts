@@ -1,5 +1,6 @@
 import { fakeTokenizeCard, type PaymentMethodInput } from '@ajeita/shared';
 import { useState } from 'react';
+import { useSavedCards } from '@/features/wallet/useWallet';
 
 /**
  * Card data lives only in this component state and is turned into a token on the device; the
@@ -25,10 +26,16 @@ export function usePaymentInput(opts: { onChange?: () => void } = {}) {
   const [expiry, setExpiry] = useState('');
   const [cvc, setCvc] = useState('');
   const [cardError, setCardError] = useState<string | null>(null);
+  const cards = useSavedCards().data ?? [];
+  // undefined = not chosen yet → the newest saved card; null = "novo cartão".
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const savedCardId = picked === undefined ? (cards[0]?.id ?? null) : picked;
+  const [saveCard, setSaveCard] = useState(true);
 
-  /** Pix needs nothing; card → token (or a message saying what to fix). */
+  /** Pix needs nothing; saved card → its id; new card → token (or a message saying what to fix). */
   function build(): PaymentMethodInput | null {
     if (method === 'PIX') return { method: 'PIX' };
+    if (savedCardId) return { method: 'CARD', savedCardId };
     const [mm, yy] = expiry.split('/');
     const res = fakeTokenizeCard(
       { number, expMonth: Number(mm), expYear: Number(yy), cvc: digitsOnly(cvc) },
@@ -39,7 +46,14 @@ export function usePaymentInput(opts: { onChange?: () => void } = {}) {
       return null;
     }
     setCardError(null);
-    return { method: 'CARD', cardToken: res.token };
+    const year = Number(yy);
+    return {
+      method: 'CARD',
+      cardToken: res.token,
+      ...(saveCard
+        ? { saveCard: { expMonth: Number(mm), expYear: year < 100 ? 2000 + year : year } }
+        : {}),
+    };
   }
 
   return {
@@ -56,9 +70,19 @@ export function usePaymentInput(opts: { onChange?: () => void } = {}) {
     cvc,
     setCvc: (v: string) => setCvc(digitsOnly(v).slice(0, 4)),
     cardError,
+    cards,
+    savedCardId,
+    pickCard: (id: string | null) => {
+      setPicked(id);
+      setCardError(null);
+      opts.onChange?.();
+    },
+    saveCard,
+    setSaveCard,
     /** Card fields filled enough to try. */
     ready:
       method === 'PIX' ||
+      !!savedCardId ||
       (digitsOnly(number).length >= 13 && expiry.length === 5 && cvc.length >= 3),
     build,
   };

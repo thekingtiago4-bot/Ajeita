@@ -148,7 +148,13 @@ export class StagesService {
         amountCents: fresh.stages.reduce((a, s) => a + s.priceCents + s.clientFeeCents, 0),
         description: `Ajeita · ${fresh.category.name} (etapas)`,
       },
-      { method: input.method, cardToken: input.cardToken },
+      {
+        method: input.method,
+        cardToken: input.cardToken,
+        savedCardId: input.savedCardId,
+        saveCard: input.saveCard,
+      },
+      userId,
     );
     return this.bookings.get(userId, id);
   }

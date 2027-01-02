@@ -1,6 +1,11 @@
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { refreshSchema, requestOtpSchema, verifyOtpSchema } from '@ajeita/shared';
+import {
+  refreshSchema,
+  requestOtpSchema,
+  verifyOtpSchema,
+  verifyReauthSchema,
+} from '@ajeita/shared';
 import { type Request } from 'express';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod-validation.pipe.js';
@@ -44,6 +49,23 @@ export class AuthController {
     @Req() req: Request,
   ) {
     return this.auth.refresh(body.refreshToken, meta(req));
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('reauth/request')
+  @HttpCode(202)
+  requestReauth(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    return this.auth.requestReauth(user, meta(req));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('reauth/verify')
+  @HttpCode(200)
+  verifyReauth(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodPipe(verifyReauthSchema)) body: z.output<typeof verifyReauthSchema>,
+  ) {
+    return this.auth.verifyReauth(user, body.code);
   }
 
   @Post('logout')

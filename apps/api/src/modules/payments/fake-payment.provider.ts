@@ -71,6 +71,38 @@ export class FakePaymentProvider implements PaymentProvider {
     });
   }
 
+  readonly payouts: Array<{
+    providerRecipientId: string;
+    amountCents: number;
+    idempotencyKey: string;
+  }> = [];
+  /** Tests flip this to make the next payouts fail at the provider. */
+  failPayouts = false;
+
+  saveCard(input: { cardToken: string; customerRef: string }) {
+    const card = fakeCardOutcome(input.cardToken);
+    // The sandbox token is already reusable; a real provider returns its own card id.
+    return Promise.resolve(
+      card ? { providerCardId: input.cardToken, brand: card.brand, last4: card.last4 } : null,
+    );
+  }
+
+  createRecipient(input: { professionalRef: string; pixKey: string }) {
+    const id = createHash('sha256')
+      .update(`${input.professionalRef}:${input.pixKey}`)
+      .digest('hex')
+      .slice(0, 24);
+    return Promise.resolve({ providerRecipientId: `fake_rcp_${id}` });
+  }
+
+  payout(input: { providerRecipientId: string; amountCents: number; idempotencyKey: string }) {
+    if (this.failPayouts) return Promise.reject(new Error('sandbox payout failure'));
+    if (!this.payouts.some((p) => p.idempotencyKey === input.idempotencyKey))
+      this.payouts.push(input);
+    const id = createHash('sha256').update(input.idempotencyKey).digest('hex').slice(0, 24);
+    return Promise.resolve({ providerPayoutId: `fake_po_${id}`, status: 'PAID' as const });
+  }
+
   refund(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string }) {
     if (!this.refunds.some((r) => r.idempotencyKey === input.idempotencyKey))
       this.refunds.push(input);

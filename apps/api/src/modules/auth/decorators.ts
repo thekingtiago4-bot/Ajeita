@@ -10,6 +10,10 @@ export const ROLES = 'roles';
 /** Require at least one of the given roles. */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
 
+export const REAUTH = 'reauth';
+/** The route needs a fresh OTP check (x-reauth-token), on top of the login (DEC-039). */
+export const RequireReauth = () => SetMetadata(REAUTH, true);
+
 export interface AuthUser {
   id: string;
   roles: Role[];

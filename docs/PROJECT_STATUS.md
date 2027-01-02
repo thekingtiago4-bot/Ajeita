@@ -1,6 +1,6 @@
 # Status do projeto
 
-_Atualizado em 2026-12-30. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recorrente e serviços de vários dias) e 7 concluídas; Sprint 8 parte 1 (núcleo financeiro em sandbox) concluída._
+_Atualizado em 2027-01-02. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recorrente e serviços de vários dias) e 7 concluídas; Sprint 8 partes 1 e 2 (núcleo financeiro, cartão salvo, chave Pix e repasses — em sandbox) concluídas. Kit de pré-lançamento em `marketing/kit/`._
 
 ## Resumo
 
@@ -10,10 +10,9 @@ _Atualizado em 2026-12-30. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 | 6A — pedidos, propostas e agendamentos   | ✅ concluída    |
 | 6B — chamado urgente (despacho em ondas) | ✅ partes 1 e 2 |
 | 7 — chat, notificações e tempo real      | ✅ concluída    |
-| 8 — pagamentos (sandbox)                 | 🟡 parte 1 de 3 |
+| 8 — pagamentos (sandbox)                 | 🟡 parte 2 de 3 |
 | 6C — recorrência (parte 1)               | ✅ concluída    |
 | 6C — vários dias (parte 2)               | ✅ concluída    |
-| 8 — pagamentos (sandbox)                 | ⏭️ próxima      |
 
 ## Funcionalidades concluídas
 
@@ -85,6 +84,24 @@ _Atualizado em 2026-12-30. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 **Planejamento futuro registrado (pedido do dono do produto):** lojas parceiras (PRODUCT §10), cartão salvo + Pix com provedor certificado (§11, DEC-032), contratos e proteção contra incidentes (§12), serviços de vários dias com etapas (§13, Sprint 6C). Ver ROADMAP "Novos itens".
 
 **Decisões de 2026-12-06 (dono do produto: "sim e sim"):** (1) cotação de provedores de pagamento feita em `docs/PAYMENT_PROVIDERS.md` — recomendação: **Asaas** (único com retenção/escrow documentada e liberação por API, menor custo público) e **Pagar.me** como alternativa; números públicos, a confirmar com o comercial; abrir conta/contrato é ação do dono. (2) **Serviço recorrente entra no MVP** (DEC-029 aceita, PRODUCT §14), junto com a Sprint 6C.
+
+## Sprint 8 parte 2 — cartão salvo, chave Pix e repasses (2027-01-02, DEC-039)
+
+- **Cartão salvo:** "Salvar este cartão" ao pagar (salva só depois da cobrança aprovada); próximos pagamentos escolhem o cartão salvo (`savedCardId`, só da própria conta; vencido → mensagem clara). Tela **Perfil → Pagamentos** lista e remove cartões. No banco só referência do provedor, bandeira, 4 últimos e validade.
+- **Reautenticação por SMS** (SECURITY.md): código `REAUTH` para o celular da conta → prova de 5 min presa à sessão (`x-reauth-token`), exigida para adicionar cartão fora do pagamento, cadastrar/trocar chave Pix e sacar. Código de reautenticação não serve para login; mesmos limites de envio do login.
+- **Ganhos do profissional a partir da razão:** disponível (D+2), a liberar, pagos e ainda protegidos, movimentações e saques. **Chave Pix** validada por tipo, guardada só mascarada. **Saque** mínimo R$ 20, um por vez (lock), lançado na razão (`PRO_RECEIVABLE` → `PAYOUTS`); recusa do provedor devolve o valor ao saldo uma única vez.
+- **Varredura a cada 60 s:** conclui e libera agendamentos/etapas entregues há 48 h sem contestação, mesmo sem ninguém abrir o pedido.
+- **Segurança de dependências:** 10 alertas altos novos de `ws`/`js-yaml` publicados desde a última auditoria — o `ws` 8.x está no servidor WebSocket da API (produção); corrigidos por override (ws 8.23.4 / 7.5.16, js-yaml 4.3.3 / 3.15.3).
+- Demonstração (Pages) com o mesmo fluxo (3 serviços de exemplo nos ganhos). Telas: `docs/screens/payments/07…09`.
+
+## Testes executados (saída real, 2027-01-02, após a Sprint 8 parte 2)
+
+- `pnpm turbo run build lint typecheck test test:integration --force --continue` → `Tasks: 25 successful, 25 total` (rodado 2×: antes e depois dos overrides de dependências; a 1ª tentativa falhou no lint do app — `no-base-to-string` num teste novo — corrigido).
+- tokens 28 ✓ · shared **124** ✓ (+7: saldo D+2, chave Pix, entrada com cartão salvo) · API unitários 18 ✓ · **API integração 113 ✓** (+6 em `wallet.int.test.ts`: reautenticação, chave Pix mascarada, cartão salvo/IDOR/vencido, saque D+2 com concorrência, saque recusado, varredura) · mobile **70** ✓ (+2 em `wallet-flow.test.tsx`).
+- `pnpm audit --prod --audit-level high` → exit 0 após os overrides (27 vulnerabilidades: 5 baixas, 20 moderadas, 2 altas ignoradas e justificadas em SECURITY.md). Antes dos overrides: exit 1, 12 altas.
+- `pnpm format:check` → "All matched files use Prettier code style!".
+- `prisma migrate diff` banco × schema → migração vazia (sem divergência).
+- Playwright na demonstração web local: login → modo profissional → Ganhos → chave Pix por e-mail → código SMS → saque de R$ 289; sem erros de console.
 
 ## Sprint 8 parte 1 — núcleo financeiro (2026-12-30, DEC-038)
 
@@ -166,7 +183,7 @@ _Atualizado em 2026-12-30. Sprints 0 a 5, 6A, 6B (partes 1 e 2), 6C (plano recor
 - Categoria e perfil do profissional (visão do cliente) ainda usam dados de demonstração (DEC-018) — a Sprint 5 troca pela busca real, agora que existem profissionais aprovados com área PostGIS;
 - Fonte ampliada 1,3× e comportamento nativo (teclado, SMS autofill, GPS) ainda não validados em emulador/aparelho Android — não há emulador neste ambiente.
 - Recarregar o app na web exige novo login (tokens só em memória, DEC-017) — esperado.
-- Pagamento roda no provedor simulado (DEC-038): sem dinheiro real até o adaptador do provedor em sandbox (parte 3, depende de conta/credenciais autorizadas pelo dono). Urgente ainda é "captura autorizada" sem pré-autorização real; `provider.refund` é chamado dentro da transação (com provedor real vira outbox). Confirmação automática em 48 h, expiração de propostas/pedidos e lembretes dependem de jobs agendados (BullMQ) — previstos na Sprint 8; hoje a expiração é avaliada na leitura.
+- Pagamento roda no provedor simulado (DEC-038/039): sem dinheiro real até o adaptador do provedor em sandbox (parte 3, depende de conta/credenciais autorizadas pelo dono). Urgente ainda é "captura autorizada" sem pré-autorização real; `provider.refund` é chamado dentro da transação (com provedor real vira outbox). Liberação em 48 h agora roda numa varredura de 60 s no processo (com várias instâncias vira job BullMQ); expiração de propostas/pedidos ainda é avaliada na leitura. Saque é sob demanda (sem saque automático agendado). Salvar cartão durante um pagamento aprovado não pede código SMS (exceção consciente, DEC-039).
 - Chamado urgente: sem mapa com ruas dentro do app (precisa de chave de provedor de mapas — autorização) e sem ligação mascarada (provedor pago — autorização); o acompanhamento mostra distância/tempo e abre o app de mapas do celular (DEC-035). Envio de posição só com o app aberto (em segundo plano exige permissão extra do Android — avaliar antes do lançamento). Destino do guincho só entre endereços salvos (sem busca livre/mapa). Ondas avançam por timer no processo — com mais de uma instância da API precisa virar job (BullMQ). GPS real em aparelho Android não validado (sem emulador aqui; testado com GPS simulado no navegador).
 - Push no celular ainda não liga: precisa do projeto EAS (`projectId`) para gerar o token Expo (DEC-033). Notificações no app e tempo real funcionam.
 - Pages: a fonte do GitHub Pages precisa estar em **Settings → Pages → Source: GitHub Actions** (mudança de configuração que este ambiente não consegue fazer pela API).
@@ -185,8 +202,8 @@ pnpm db:deploy && pnpm db:seed
 
 Se o container for novo: `apt-get install -y postgresql-16-postgis-3` e recriar usuário/bancos (comandos no histórico do CLAUDE.md §9).
 
-## Próxima tarefa prioritária — Sprint 8 parte 2
+## Próxima tarefa prioritária
 
-1. Cartão salvo (token do provedor, reautenticação por OTP), chave Pix de recebimento do profissional, repasse D+2 com mínimo de R$ 20 (conta `PAYOUTS`), tela Ganhos a partir da razão.
-2. Jobs BullMQ (Redis): ondas do urgente, liberação em 48 h (agendamento e etapa), expirações, geração do plano recorrente.
-3. Pendências que dependem de autorização do dono: conta sandbox do provedor (Asaas/Pagar.me), provedor de mapas (mapa com ruas), ligação mascarada, conta EAS (push), busca INPI do nome.
+1. **Sprint 8 parte 3 — adaptador do provedor real em sandbox** (bloqueada: precisa de conta sandbox Asaas/Pagar.me e credenciais autorizadas pelo dono): tokenização pelo SDK do provedor, webhooks reais de pagamento e de repasse, reconciliação de saques `PROCESSING`, `refund` via outbox.
+2. Enquanto isso (sem bloqueio): jobs BullMQ (Redis) para ondas do urgente, varredura de liberação, expirações e geração do plano recorrente; cobrança automática do plano recorrente com cartão salvo; painel admin mínimo (fila de aprovação de profissionais e disputas — Sprint 9).
+3. Pendências que dependem do dono: busca INPI do nome, conta do provedor de pagamento, provedor de mapas, ligação mascarada, conta EAS (push), Play Store.

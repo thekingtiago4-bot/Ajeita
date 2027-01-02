@@ -1,5 +1,6 @@
 import { useTheme } from '@/theme/ThemeProvider';
-import { Banner, Chip, Text, TextField } from '@/ui';
+import { BRAND_LABEL } from '@/features/wallet/labels';
+import { Banner, Checkbox, Chip, Text, TextField } from '@/ui';
 import { View } from 'react-native';
 import { type PaymentInputState, SANDBOX_PAYMENTS } from './usePaymentInput';
 
@@ -27,41 +28,69 @@ export function PaymentPicker({ state }: { state: PaymentInputState }) {
         </Text>
       ) : (
         <View style={{ gap: t.space[3] }}>
-          <TextField
-            label="Número do cartão"
-            value={state.number}
-            onChangeText={state.setNumber}
-            keyboardType="number-pad"
-            autoComplete="cc-number"
-            textContentType="creditCardNumber"
-            placeholder="0000 0000 0000 0000"
-            maxLength={23}
-          />
-          <View style={{ flexDirection: 'row', gap: t.space[3] }}>
-            <View style={{ flex: 1 }}>
-              <TextField
-                label="Validade"
-                value={state.expiry}
-                onChangeText={state.setExpiry}
-                keyboardType="number-pad"
-                autoComplete="cc-exp"
-                placeholder="MM/AA"
-                maxLength={5}
+          {state.cards.length > 0 ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space[2] }}>
+              {state.cards.map((c) => (
+                <Chip
+                  key={c.id}
+                  label={`${BRAND_LABEL[c.brand]} •••• ${c.last4}`}
+                  selected={state.savedCardId === c.id}
+                  onPress={() => state.pickCard(c.id)}
+                />
+              ))}
+              <Chip
+                label="Novo cartão"
+                selected={state.savedCardId === null}
+                onPress={() => state.pickCard(null)}
               />
             </View>
-            <View style={{ flex: 1 }}>
+          ) : null}
+          {state.savedCardId ? null : (
+            <View style={{ gap: t.space[3] }}>
               <TextField
-                label="Código de segurança"
-                value={state.cvc}
-                onChangeText={state.setCvc}
+                label="Número do cartão"
+                value={state.number}
+                onChangeText={state.setNumber}
                 keyboardType="number-pad"
-                autoComplete="cc-csc"
-                secureTextEntry
-                placeholder="CVV"
-                maxLength={4}
+                autoComplete="cc-number"
+                textContentType="creditCardNumber"
+                placeholder="0000 0000 0000 0000"
+                maxLength={23}
               />
+              <View style={{ flexDirection: 'row', gap: t.space[3] }}>
+                <View style={{ flex: 1 }}>
+                  <TextField
+                    label="Validade"
+                    value={state.expiry}
+                    onChangeText={state.setExpiry}
+                    keyboardType="number-pad"
+                    autoComplete="cc-exp"
+                    placeholder="MM/AA"
+                    maxLength={5}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <TextField
+                    label="Código de segurança"
+                    value={state.cvc}
+                    onChangeText={state.setCvc}
+                    keyboardType="number-pad"
+                    autoComplete="cc-csc"
+                    secureTextEntry
+                    placeholder="CVV"
+                    maxLength={4}
+                  />
+                </View>
+              </View>
+              <Checkbox
+                checked={state.saveCard}
+                onChange={state.setSaveCard}
+                accessibilityLabel="Salvar este cartão para as próximas vezes"
+              >
+                <Text variant="bodySm">Salvar este cartão para as próximas vezes</Text>
+              </Checkbox>
             </View>
-          </View>
+          )}
           {state.cardError ? (
             <Banner tone="danger" icon="Warning" message={state.cardError} />
           ) : null}

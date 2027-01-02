@@ -65,6 +65,19 @@ import {
   quoteUrgent,
   requiresDestination,
   type UrgentCallDto,
+  type CardBrand,
+  type PayoutAccountDto,
+  type EarningsEntryDto,
+  type PayoutDto,
+  type EarningsDto,
+  REAUTH_TTL_SEC,
+  proBalance,
+  PAYOUT_MIN_CENTS,
+  PAYOUT_HOLD_MS,
+  payoutAccountSchema,
+  normalizePixKey,
+  maskPixKey,
+  formatBRL,
 } from '@ajeita/shared';
 import {
   DEMO_AVAILABILITY,
@@ -274,6 +287,50 @@ interface DemoPlan {
 
 export function createDemoApi() {
   const now = () => Date.now();
+  /** Demo wallet (DEC-039): saved cards and the professional's sample earnings. */
+  const wallet = {
+    cards: [] as Array<{
+      id: string;
+      token: string;
+      brand: CardBrand;
+      last4: string;
+      expMonth: number;
+      expYear: number;
+      createdAt: string;
+    }>,
+    account: null as PayoutAccountDto | null,
+    // PRO_RECEIVABLE-like lines: credits from finished jobs, debits from payouts.
+    lines: [
+      {
+        id: 'led-1',
+        kind: 'RELEASE' as const,
+        title: 'Jardinagem',
+        cents: 15300,
+        at: Date.now() - 5 * 86_400_000,
+      },
+      {
+        id: 'led-2',
+        kind: 'RELEASE' as const,
+        title: 'Diarista',
+        cents: 13600,
+        at: Date.now() - 3 * 86_400_000,
+      },
+      {
+        id: 'led-3',
+        kind: 'RELEASE' as const,
+        title: 'Marido de aluguel',
+        cents: 10200,
+        at: Date.now() - 20 * 3_600_000,
+      },
+    ] as Array<{
+      id: string;
+      kind: EarningsEntryDto['kind'];
+      title: string;
+      cents: number;
+      at: number;
+    }>,
+    payouts: [] as PayoutDto[],
+  };
   const iso = (ms: number) => new Date(ms).toISOString();
   let me: MeDto | null = null;
   const addresses: Array<AddressDto> = [];
@@ -960,7 +1017,12 @@ export function createDemoApi() {
       });
       return { captured: null };
     }
-    const card = fakeCardOutcome(str(body.cardToken));
+    const saved = body.savedCardId
+      ? wallet.cards.find((c) => c.id === body.savedCardId)
+      : undefined;
+    if (body.savedCardId && !saved)
+      return { fail: fail(404, 'CARD_NOT_FOUND', 'Cartão não encontrado.') };
+    const card = fakeCardOutcome(saved ? saved.token : str(body.cardToken));
     if (!card) return { fail: fail(400, 'VALIDATION_FAILED', 'Informe o cartão.') };
     if (open) open.status = 'EXPIRED';
     const pay: DemoPay = {
@@ -979,6 +1041,17 @@ export function createDemoApi() {
       const code = card.outcome === 'insufficient' ? 'INSUFFICIENT_FUNDS' : 'CARD_DECLINED';
       return { fail: fail(402, code, PAYMENT_FAILURES[code]) };
     }
+    const save = body.saveCard as { expMonth?: number; expYear?: number } | undefined;
+    if (!saved && save && !wallet.cards.some((c) => c.token === str(body.cardToken)))
+      wallet.cards.unshift({
+        id: uid('card'),
+        token: str(body.cardToken),
+        brand: card.brand,
+        last4: card.last4,
+        expMonth: Number(save.expMonth) || 12,
+        expYear: Number(save.expYear) || 2030,
+        createdAt: iso(now()),
+      });
     return { captured: pay };
   }
   /** What a capture means: confirm the booking, or mark the funded stages paid. */
@@ -2190,6 +2263,97 @@ export function createDemoApi() {
   on('DELETE', '/me/devices', () => reply(204, null));
 
   // Professional mode
+  // ───── Wallet: step-up code, saved cards, earnings and payouts (DEC-039) ─────
+  on('POST', '/auth/reauth/request', () => reply(202, { expiresInSec: 300, resendInSec: 60 }));
+  on('POST', '/auth/reauth/verify', (_m, b) =>
+    b.code === DEMO_OTP
+      ? reply(200, { reauthToken: 'demo-reauth', expiresInSec: REAUTH_TTL_SEC })
+      : fail(422, 'AUTH_INVALID_OTP', `Na demonstração, o código é ${DEMO_OTP}.`),
+  );
+  on('GET', '/me/cards', () =>
+    reply(
+      200,
+      wallet.cards.map(({ token: _t, ...c }) => c),
+    ),
+  );
+  on('DELETE', '/me/cards/([^/]+)', (m) => {
+    const i = wallet.cards.findIndex((c) => c.id === m[1]);
+    if (i < 0) return fail(404, 'CARD_NOT_FOUND', 'Cartão não encontrado.');
+    wallet.cards.splice(i, 1);
+    return reply(204, {});
+  });
+  function earningsDto(): EarningsDto {
+    const t = now();
+    const b = proBalance(
+      wallet.lines.map((l) => ({
+        direction: l.cents < 0 ? ('DEBIT' as const) : ('CREDIT' as const),
+        amountCents: Math.abs(l.cents),
+        createdAt: new Date(l.at),
+        payoutId: l.kind === 'PAYOUT' || l.kind === 'PAYOUT_REVERSED' ? l.id : null,
+      })),
+      new Date(t),
+    );
+    return {
+      availableCents: b.availableCents,
+      pendingCents: b.pendingCents,
+      inEscrowCents: 18700,
+      paidOutCents: wallet.payouts.reduce((a, p) => a + p.amountCents, 0),
+      nextReleaseAt: b.nextReleaseAt?.toISOString() ?? null,
+      minPayoutCents: PAYOUT_MIN_CENTS,
+      payoutAccount: wallet.account,
+      entries: [...wallet.lines]
+        .sort((x, y) => y.at - x.at)
+        .map((l) => ({
+          id: l.id,
+          kind: l.kind,
+          amountCents: l.cents,
+          title: l.title,
+          bookingId: null,
+          at: iso(l.at),
+          availableAt: l.kind === 'RELEASE' ? iso(l.at + PAYOUT_HOLD_MS) : null,
+        })),
+      payouts: wallet.payouts,
+      sandbox: true,
+    };
+  }
+  on('GET', '/pro/earnings', () => reply(200, earningsDto() as unknown as Body));
+  on('PUT', '/pro/payout-account', (_m, b) => {
+    const parsed = payoutAccountSchema.safeParse(b);
+    if (!parsed.success)
+      return fail(400, 'VALIDATION_FAILED', 'Chave Pix inválida para o tipo escolhido.');
+    const key = normalizePixKey(parsed.data.pixKeyType, parsed.data.pixKey) ?? '';
+    wallet.account = {
+      pixKeyType: parsed.data.pixKeyType,
+      pixKeyMasked: maskPixKey(parsed.data.pixKeyType, key),
+      holderName: parsed.data.holderName,
+      updatedAt: iso(now()),
+    };
+    return reply(200, wallet.account as unknown as Body);
+  });
+  on('POST', '/pro/payouts', () => {
+    const e = earningsDto();
+    if (!wallet.account)
+      return fail(409, 'PAYOUT_ACCOUNT_REQUIRED', 'Cadastre sua chave Pix para receber.');
+    if (e.availableCents < PAYOUT_MIN_CENTS)
+      return fail(422, 'PAYOUT_BELOW_MINIMUM', `O saque mínimo é ${formatBRL(PAYOUT_MIN_CENTS)}.`);
+    const p: PayoutDto = {
+      id: uid('payout'),
+      amountCents: e.availableCents,
+      status: 'PAID',
+      pixKeyMasked: wallet.account.pixKeyMasked,
+      createdAt: iso(now()),
+      paidAt: iso(now()),
+    };
+    wallet.payouts.unshift(p);
+    wallet.lines.push({
+      id: p.id,
+      kind: 'PAYOUT',
+      title: 'Saque via Pix',
+      cents: -p.amountCents,
+      at: now(),
+    });
+    return reply(201, p as unknown as Body);
+  });
   on('GET', '/pro/profile', () => reply(200, proProfileDto() as unknown as Body));
   on('POST', '/pro/profile', () => reply(200, proProfileDto() as unknown as Body));
   on('PATCH', '/pro/profile', (_m, b) => {

@@ -59,7 +59,12 @@ export default function AccountTab() {
           }
           onPress={() => router.push('/addresses')}
         />
-        <ListItem icon="Receipt" title="Pagamentos" subtitle="Pix e cartões — em breve" />
+        <ListItem
+          icon="CreditCard"
+          title="Pagamentos"
+          subtitle="Pix e cartões salvos"
+          onPress={() => router.push('/account/cards')}
+        />
       </Card>
 
       <Card padded={false} style={{ paddingHorizontal: t.space[4] }}>

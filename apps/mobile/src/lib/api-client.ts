@@ -43,14 +43,14 @@ export class ApiClient {
   get<T>(path: string): Promise<T> {
     return this.request<T>('GET', path);
   }
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('POST', path, body);
+  post<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>('POST', path, body, headers);
   }
   patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('PATCH', path, body);
   }
-  put<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('PUT', path, body);
+  put<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>('PUT', path, body, headers);
   }
   delete<T = void>(path: string): Promise<T> {
     return this.request<T>('DELETE', path);
@@ -66,14 +66,19 @@ export class ApiClient {
     return this.request<T>('POST', path, form);
   }
 
-  async request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  async request<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    extra?: Record<string, string>,
+  ): Promise<T> {
     const tokens = await this.opts.store.get();
-    let res = await this.send(method, path, body, tokens?.accessToken);
+    let res = await this.send(method, path, body, tokens?.accessToken, extra);
 
     if (res.status === 401 && tokens?.refreshToken) {
       const fresh = await this.refresh(tokens.refreshToken);
       if (!fresh) throw await this.toError(res);
-      res = await this.send(method, path, body, fresh.accessToken);
+      res = await this.send(method, path, body, fresh.accessToken, extra);
     }
     if (!res.ok) throw await this.toError(res);
     if (res.status === 204) return undefined as T;
@@ -85,8 +90,9 @@ export class ApiClient {
     path: string,
     body: unknown,
     accessToken?: string,
+    extra?: Record<string, string>,
   ): Promise<Response> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: 'application/json', ...extra };
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;

@@ -1,9 +1,15 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { type Role } from '@ajeita/shared';
+import { REAUTH_HEADER, type Role } from '@ajeita/shared';
 import { AppError } from '../../common/app-error.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { type AuthenticatedRequest, type AuthUser, IS_PUBLIC, ROLES } from './decorators.js';
+import {
+  type AuthenticatedRequest,
+  type AuthUser,
+  IS_PUBLIC,
+  REAUTH,
+  ROLES,
+} from './decorators.js';
 import { TokenService } from './token.service.js';
 
 /**
@@ -30,11 +36,21 @@ export class AuthGuard implements CanActivate {
     if (!claims) throw new AppError('AUTH_REQUIRED', 'Faça login para continuar.', 401);
 
     const required = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);
-    const user = required?.length ? await this.liveUser(claims) : claims;
+    const reauth = this.reflector.getAllAndOverride<boolean>(REAUTH, targets);
+    const user = required?.length || reauth ? await this.liveUser(claims) : claims;
     req.user = user;
 
     if (required?.length && !required.some((r) => user.roles.includes(r))) {
       throw new AppError('FORBIDDEN', 'Você não tem permissão para esta ação.', 403);
+    }
+    if (reauth) {
+      const proof = req.headers[REAUTH_HEADER];
+      if (typeof proof !== 'string' || !this.tokens.verifyReauth(proof, user))
+        throw new AppError(
+          'AUTH_REAUTH_REQUIRED',
+          'Por segurança, confirme com o código que enviamos por SMS.',
+          403,
+        );
     }
     return true;
   }

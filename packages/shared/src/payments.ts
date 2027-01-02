@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidCpf, normalizeBrMobile } from './br.js';
 
 /**
  * Money core (Sprint 8, DEC-038). Pure rules shared by the API, the app and the demo:
@@ -48,6 +49,17 @@ export const releaseEntries = (proCents: number, platformCents: number): Posting
   ...line('ESCROW', 'DEBIT', proCents + platformCents),
   ...line('PRO_RECEIVABLE', 'CREDIT', proCents),
   ...line('PLATFORM_REVENUE', 'CREDIT', platformCents),
+];
+
+/** Payout to the professional's Pix key: their balance goes out of the platform. */
+export const payoutEntries = (cents: number): Posting[] => [
+  ...line('PRO_RECEIVABLE', 'DEBIT', cents),
+  ...line('PAYOUTS', 'CREDIT', cents),
+];
+/** The provider refused the payout: the money goes back to the professional's balance. */
+export const payoutReversalEntries = (cents: number): Posting[] => [
+  ...line('PAYOUTS', 'DEBIT', cents),
+  ...line('PRO_RECEIVABLE', 'CREDIT', cents),
 ];
 
 /** Signed sum (debits − credits); every transaction must be 0. */
@@ -189,13 +201,25 @@ export const cardTokenSchema = z
   .regex(/^tok_[A-Za-z0-9_]{4,120}$/, 'Cartão inválido. Digite os dados novamente.');
 
 /** Card payments carry the provider token; Pix needs nothing (a QR code is created). */
+/** The app sends the expiry with a new card only when the client asks to save it. */
+export const saveCardFields = {
+  expMonth: z.number().int().min(1).max(12),
+  expYear: z.number().int().min(2024).max(2099),
+};
+/** Pix, a new card token (optionally saved for next time) or a saved card (DEC-039). */
 export const paymentMethodFields = {
   method: z.enum(['PIX', 'CARD']),
   cardToken: cardTokenSchema.optional(),
+  savedCardId: z.uuid().optional(),
+  saveCard: z.object(saveCardFields).optional(),
 };
-export const needsCardToken = (v: { method: 'PIX' | 'CARD'; cardToken?: string | undefined }) =>
-  v.method !== 'CARD' || !!v.cardToken;
+export const needsCardToken = (v: {
+  method: 'PIX' | 'CARD';
+  cardToken?: string | undefined;
+  savedCardId?: string | undefined;
+}) => v.method !== 'CARD' || !!v.cardToken || !!v.savedCardId;
 export const CARD_TOKEN_REQUIRED = { message: 'Informe o cartão.', path: ['cardToken'] };
+export const saveCardSchema = z.object({ cardToken: cardTokenSchema, ...saveCardFields });
 export const paymentMethodSchema = z
   .object(paymentMethodFields)
   .refine(needsCardToken, CARD_TOKEN_REQUIRED);
@@ -237,3 +261,160 @@ export const paymentWebhookSchema = z.object({
   }),
 });
 export type PaymentWebhook = z.infer<typeof paymentWebhookSchema>;
+
+// ───────────────────────── Sprint 8 part 2: saved cards, Pix key, payouts (DEC-039) ─────────────────────────
+
+/** Card saved with the provider: we keep only its reusable reference, brand, last 4 and expiry. */
+export interface SavedCardDto {
+  id: string;
+  brand: CardBrand;
+  last4: string;
+  expMonth: number;
+  expYear: number;
+  createdAt: string;
+}
+
+export const PIX_KEY_TYPES = ['CPF', 'PHONE', 'EMAIL', 'RANDOM'] as const;
+export type PixKeyType = (typeof PIX_KEY_TYPES)[number];
+export const PIX_KEY_LABEL: Record<PixKeyType, string> = {
+  CPF: 'CPF',
+  PHONE: 'Celular',
+  EMAIL: 'E-mail',
+  RANDOM: 'Chave aleatória',
+};
+
+/** Normalizes a Pix key of the given type, or returns null when it is not valid. */
+export function normalizePixKey(type: PixKeyType, raw: string): string | null {
+  const v = raw.trim();
+  switch (type) {
+    case 'CPF': {
+      const d = v.replace(/\D/g, '');
+      return isValidCpf(d) ? d : null;
+    }
+    case 'PHONE':
+      return normalizeBrMobile(v);
+    case 'EMAIL':
+      return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 77 ? v.toLowerCase() : null;
+    case 'RANDOM':
+      return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+        ? v.toLowerCase()
+        : null;
+  }
+}
+
+/** What we show (and store) of a Pix key: enough to recognise it, never the whole key. */
+export function maskPixKey(type: PixKeyType, key: string): string {
+  switch (type) {
+    case 'CPF':
+      return `***.${key.slice(3, 6)}.${key.slice(6, 9)}-**`;
+    case 'PHONE':
+      return `(${key.slice(3, 5)}) *****-${key.slice(-4)}`;
+    case 'EMAIL': {
+      const [user = '', domain = ''] = key.split('@');
+      return `${user.slice(0, 2)}***@${domain}`;
+    }
+    case 'RANDOM':
+      return `${key.slice(0, 4)}…${key.slice(-4)}`;
+  }
+}
+
+export const payoutAccountSchema = z
+  .object({
+    pixKeyType: z.enum(PIX_KEY_TYPES),
+    pixKey: z.string().min(3).max(80),
+    holderName: z.string().trim().min(3).max(80),
+  })
+  .refine((v) => normalizePixKey(v.pixKeyType, v.pixKey) !== null, {
+    message: 'Chave Pix inválida para o tipo escolhido.',
+    path: ['pixKey'],
+  });
+export type PayoutAccountInput = z.infer<typeof payoutAccountSchema>;
+
+export interface PayoutAccountDto {
+  pixKeyType: PixKeyType;
+  pixKeyMasked: string;
+  holderName: string;
+  updatedAt: string;
+}
+
+/** Released money becomes withdrawable two days later (MONETIZATION §3); minimum withdrawal R$ 20. */
+export const PAYOUT_HOLD_MS = 2 * 86_400_000;
+export const PAYOUT_MIN_CENTS = 2000;
+
+export const payoutRequestSchema = z.object({
+  amountCents: z.number().int().positive().optional(),
+});
+
+/** Professional balance from PRO_RECEIVABLE lines: credits age D+2 before they can be withdrawn. */
+export function proBalance(
+  lines: ReadonlyArray<{
+    direction: 'DEBIT' | 'CREDIT';
+    amountCents: number;
+    createdAt: Date;
+    /** Set on payout lines: a failed payout credited back is available at once. */
+    payoutId?: string | null;
+  }>,
+  now: Date,
+): {
+  totalCents: number;
+  availableCents: number;
+  pendingCents: number;
+  nextReleaseAt: Date | null;
+} {
+  let credits = 0;
+  let matured = 0;
+  let debits = 0;
+  let next: number | null = null;
+  for (const l of lines) {
+    if (l.direction === 'DEBIT') {
+      debits += l.amountCents;
+      continue;
+    }
+    credits += l.amountCents;
+    const at = l.payoutId ? l.createdAt.getTime() : l.createdAt.getTime() + PAYOUT_HOLD_MS;
+    if (at <= now.getTime()) matured += l.amountCents;
+    else next = next === null ? at : Math.min(next, at);
+  }
+  const total = credits - debits;
+  const available = Math.max(0, Math.min(total, matured - debits));
+  return {
+    totalCents: total,
+    availableCents: available,
+    pendingCents: total - available,
+    nextReleaseAt: next === null ? null : new Date(next),
+  };
+}
+
+export type PayoutStatus = 'PROCESSING' | 'PAID' | 'FAILED';
+export interface PayoutDto {
+  id: string;
+  amountCents: number;
+  status: PayoutStatus;
+  pixKeyMasked: string;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface EarningsEntryDto {
+  id: string;
+  kind: 'RELEASE' | 'CANCELLATION_FEE' | 'PAYOUT' | 'PAYOUT_REVERSED';
+  amountCents: number;
+  title: string;
+  bookingId: string | null;
+  at: string;
+  availableAt: string | null;
+}
+
+export interface EarningsDto {
+  availableCents: number;
+  pendingCents: number;
+  /** Paid by clients, still held until they confirm (the professional's net share). */
+  inEscrowCents: number;
+  paidOutCents: number;
+  nextReleaseAt: string | null;
+  minPayoutCents: number;
+  payoutAccount: PayoutAccountDto | null;
+  entries: EarningsEntryDto[];
+  payouts: PayoutDto[];
+  sandbox: boolean;
+}

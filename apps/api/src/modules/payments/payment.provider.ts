@@ -1,4 +1,9 @@
-import { type CardBrand, type PaymentFailureCode, type PaymentWebhook } from '@ajeita/shared';
+import {
+  type CardBrand,
+  type PaymentFailureCode,
+  type PaymentWebhook,
+  type PixKeyType,
+} from '@ajeita/shared';
 
 /**
  * What the platform needs from a certified payment provider (DEC-032/038). Our money logic
@@ -36,6 +41,24 @@ export interface PaymentProvider {
     amountCents: number;
     idempotencyKey: string;
   }): Promise<void>;
+  /** Turns a one-time card token into a reusable card reference (DEC-039). Null → not a valid card. */
+  saveCard(input: {
+    cardToken: string;
+    customerRef: string;
+  }): Promise<{ providerCardId: string; brand: CardBrand; last4: string } | null>;
+  /** Registers where a professional receives payouts; the Pix key stays with the provider. */
+  createRecipient(input: {
+    professionalRef: string;
+    holderName: string;
+    pixKeyType: PixKeyType;
+    pixKey: string;
+  }): Promise<{ providerRecipientId: string }>;
+  /** Sends money to a recipient. PAID now, or PROCESSING until a later webhook. */
+  payout(input: {
+    providerRecipientId: string;
+    amountCents: number;
+    idempotencyKey: string;
+  }): Promise<{ providerPayoutId: string; status: 'PAID' | 'PROCESSING' }>;
   /** Verifies the signature and parses the body; throws on anything suspicious. */
   parseWebhook(
     rawBody: Buffer,

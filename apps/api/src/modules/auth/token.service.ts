@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ROLES as ALL_ROLES, type Role } from '@ajeita/shared';
+import { ROLES as ALL_ROLES, REAUTH_TTL_SEC, type Role } from '@ajeita/shared';
 import { ENV, type Env } from '../../config/env.js';
 import { type AuthUser } from './decorators.js';
 
 export const JWT_ISSUER = 'ajeita-api';
 export const JWT_AUDIENCE = 'ajeita-app';
+const REAUTH_AUDIENCE = 'ajeita-reauth';
 
 interface AccessClaims {
   sub: string;
@@ -48,6 +49,34 @@ export class TokenService {
       return { id: c.sub, roles, sessionId: c.sid };
     } catch {
       return null;
+    }
+  }
+
+  /** Short-lived proof of a fresh OTP, bound to the user and the login session. */
+  signReauth(user: AuthUser): string {
+    return this.jwt.sign(
+      { sub: user.id, sid: user.sessionId },
+      {
+        secret: this.env.JWT_ACCESS_SECRET,
+        expiresIn: REAUTH_TTL_SEC,
+        algorithm: 'HS256',
+        issuer: JWT_ISSUER,
+        audience: REAUTH_AUDIENCE,
+      },
+    );
+  }
+
+  verifyReauth(token: string, user: AuthUser): boolean {
+    try {
+      const c = this.jwt.verify<{ sub: string; sid: string; exp?: number }>(token, {
+        secret: this.env.JWT_ACCESS_SECRET,
+        algorithms: ['HS256'],
+        issuer: JWT_ISSUER,
+        audience: REAUTH_AUDIENCE,
+      });
+      return typeof c.exp === 'number' && c.sub === user.id && c.sid === user.sessionId;
+    } catch {
+      return false;
     }
   }
 }

@@ -164,3 +164,12 @@ export function formatAddressLine(a: Pick<AddressDto, 'street' | 'number' | 'dis
 }
 
 export const MAX_ADDRESSES_PER_USER = 10;
+
+/** Step-up check before sensitive money actions (SECURITY.md §auth, DEC-039). */
+export const verifyReauthSchema = z.object({ code: otpCodeSchema });
+export const REAUTH_HEADER = 'x-reauth-token';
+export const REAUTH_TTL_SEC = 300;
+export interface ReauthTokenDto {
+  reauthToken: string;
+  expiresInSec: number;
+}

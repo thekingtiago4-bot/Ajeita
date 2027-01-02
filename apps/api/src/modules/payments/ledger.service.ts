@@ -6,11 +6,13 @@ import { type Prisma } from '@ajeita/db';
 type Tx = Prisma.TransactionClient;
 
 export interface LedgerRefs {
-  bookingId: string;
+  /** Null for payouts (not tied to one booking). */
+  bookingId: string | null;
   stageId?: string | null;
   paymentId?: string | null;
   /** Professional profile id, stamped on PRO_RECEIVABLE lines (their balance). */
   professionalId?: string | null;
+  payoutId?: string | null;
   memo: string;
 }
 
@@ -29,6 +31,7 @@ export class LedgerService {
         bookingId: refs.bookingId,
         stageId: refs.stageId ?? null,
         paymentId: refs.paymentId ?? null,
+        payoutId: refs.payoutId ?? null,
         professionalId: p.account === 'PRO_RECEIVABLE' ? (refs.professionalId ?? null) : null,
         account: p.account,
         direction: p.direction,

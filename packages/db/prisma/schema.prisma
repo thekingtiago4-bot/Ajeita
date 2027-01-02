@@ -52,12 +52,15 @@ model User {
   reviewsWritten  Review[]             @relation("ReviewAuthor")
   reviewsReceived Review[]             @relation("ReviewTarget")
   auditLogs       AuditLog[]
+  savedCards      SavedCard[]
 
   @@map("users")
 }
 
 enum OtpPurpose {
   LOGIN
+  /// Step-up check before sensitive money actions (DEC-039).
+  REAUTH
 }
 
 model OtpChallenge {
@@ -266,6 +269,7 @@ model ProfessionalProfile {
   bookings       Booking[]
   recurringPlans RecurringPlan[]
   payouts        Payout[]
+  payoutAccount  PayoutAccount?
   offers         DispatchOffer[]
 
   @@index([status])
@@ -858,6 +862,7 @@ model LedgerEntry {
   stageId        String?         @map("stage_id") @db.Uuid
   paymentId      String?         @map("payment_id") @db.Uuid
   professionalId String?         @map("professional_id") @db.Uuid
+  payoutId       String?         @map("payout_id") @db.Uuid
   account        LedgerAccount
   direction      LedgerDirection
   amountCents    Int             @map("amount_cents")
@@ -865,11 +870,13 @@ model LedgerEntry {
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   booking Booking? @relation(fields: [bookingId], references: [id])
+  payout  Payout?  @relation(fields: [payoutId], references: [id], onDelete: SetNull)
 
   @@index([transactionId])
   @@index([bookingId])
   @@index([stageId])
   @@index([professionalId, account])
+  @@index([payoutId])
   @@map("ledger_entries")
 }
 
@@ -888,10 +895,14 @@ model Payout {
   provider       String
   providerRef    String?      @map("provider_ref")
   scheduledFor   DateTime     @map("scheduled_for") @db.Timestamptz(3)
+  pixKeyMasked   String       @map("pix_key_masked")
+  idempotencyKey String       @unique @map("idempotency_key")
+  failureCode    String?      @map("failure_code")
   paidAt         DateTime?    @map("paid_at") @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  professional ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  professional  ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  ledgerEntries LedgerEntry[]
 
   @@index([professionalId, status])
   @@map("payouts")
@@ -1005,4 +1016,41 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([actorId, at])
   @@map("audit_logs")
+}
+
+/// Card saved with the payment provider (DEC-039): only its reusable reference, brand, last 4, expiry.
+model SavedCard {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  provider       String
+  providerCardId String   @map("provider_card_id")
+  brand          String
+  last4          String   @db.Char(4)
+  expMonth       Int      @map("exp_month")
+  expYear        Int      @map("exp_year")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, providerCardId])
+  @@index([userId])
+  @@map("saved_cards")
+}
+
+/// Where a professional receives payouts. The Pix key itself stays with the provider (recipient);
+/// we keep the recipient reference and a masked copy to show.
+model PayoutAccount {
+  id                  String   @id @default(uuid()) @db.Uuid
+  professionalId      String   @unique @map("professional_id") @db.Uuid
+  provider            String
+  providerRecipientId String   @map("provider_recipient_id")
+  pixKeyType          String   @map("pix_key_type")
+  pixKeyMasked        String   @map("pix_key_masked")
+  holderName          String   @map("holder_name")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  professional ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@map("payout_accounts")
 }

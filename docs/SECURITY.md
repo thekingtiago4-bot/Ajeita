@@ -106,6 +106,8 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 ### Dependências com alerta (revisado em 2026-12-27)
 
 - `mysql2` (via Prisma CLI, GHSA-f763-mv98-7rv9, alta): só afeta MySQL — usamos PostgreSQL. Forçado 3.27.0 por override.
+- `ws` (2027-01-02: GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525, altas — negação de serviço): a linha 8.x está no **servidor WebSocket da API** (`socket.io → engine.io → ws`), ou seja, em produção; forçado **8.23.4** por override. A linha 7.x (ferramentas do Expo) forçada 7.5.16.
+- `js-yaml` (GHSA-2xrw-5p2q-h55j, alta): só ferramentas de build/teste (Expo CLI, Jest); forçados 4.3.3 e 3.15.3.
 - `domutils` (via `react-native-svg` → `css-select@5`, GHSA-42h4-gpjh-8xhf e GHSA-67qx-9g9r-35qr, altas): negação de serviço ao processar documentos XML/RSS muito aninhados. **Exceção justificada** (`auditConfig.ignoreGhsas` no `pnpm-workspace.yaml`): o app nunca interpreta SVG/XML/RSS vindo de fora (não usa `SvgXml`, `SvgCss` nem `SvgUri`; só componentes SVG próprios). A correção exige `css-select@7`, que o `react-native-svg` 15.16.2 ainda não adotou. Remover a exceção quando ele atualizar; proibido passar a renderizar SVG remoto enquanto isso.
 
 ### Pagamentos — implementado no sandbox (DEC-038)
@@ -120,7 +122,8 @@ Pendente (backlog priorizado para a Sprint 10, ou antes se houver incidente):
 - Cartão: tokenização no app pelo SDK do provedor (número, validade e CVV vão direto ao provedor); guardamos só `token`, bandeira, últimos 4 dígitos e validade mês/ano. Nunca logar nem trafegar PAN/CVV pela nossa API (escopo PCI SAQ-A).
 - Pix: cobranças com QR dinâmico e expiração; confirmação **somente** por webhook assinado + consulta ao provedor (nunca pelo app).
 - Chaves Pix e dados bancários de recebedores ficam no provedor (subconta); localmente só referência e últimos dígitos.
-- Ações sensíveis (adicionar cartão, trocar chave Pix de recebimento, saque) exigem reautenticação por OTP.
+- Ações sensíveis (adicionar cartão, trocar chave Pix de recebimento, saque) exigem reautenticação por OTP: código `REAUTH` enviado ao celular da conta → prova de 5 min presa à sessão, no cabeçalho `x-reauth-token` (DEC-039). Exceção: salvar o cartão durante um pagamento aprovado.
+- Chave Pix de recebimento fica no provedor; no banco só a referência do recebedor e a chave mascarada. Cartão salvo: só referência do provedor, bandeira, 4 últimos e validade.
 
 ## 7. Checklist por PR
 

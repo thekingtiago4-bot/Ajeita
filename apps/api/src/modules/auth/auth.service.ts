@@ -1,5 +1,12 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import { type AuthTokens, maskPhoneForLog, type Role } from '@ajeita/shared';
+import {
+  type AuthTokens,
+  maskPhoneForLog,
+  REAUTH_TTL_SEC,
+  type ReauthTokenDto,
+  type Role,
+} from '@ajeita/shared';
+import { type AuthUser } from './decorators.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../common/app-error.js';
 import {
@@ -53,6 +60,7 @@ export class AuthService {
   async requestOtp(
     phone: string,
     meta: ClientMeta = {},
+    purpose: 'LOGIN' | 'REAUTH' = 'LOGIN',
   ): Promise<{ expiresInSec: number; resendInSec: number }> {
     const now = Date.now();
     const code = generateOtpCode();
@@ -87,15 +95,16 @@ export class AuthService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
-      // Only the newest code is valid.
+      // Only the newest code (of this purpose) is valid. Cooldown/limits count every purpose.
       await tx.otpChallenge.updateMany({
-        where: { phone, consumedAt: null },
+        where: { phone, purpose, consumedAt: null },
         data: { consumedAt: new Date() },
       });
       await tx.otpChallenge.create({
         data: {
           phone,
           codeHash: this.otpHash(phone, code),
+          purpose,
           ipHash: this.ipHash(meta.ip),
           expiresAt: new Date(now + this.env.OTP_TTL_SEC * 1000),
         },
@@ -116,7 +125,7 @@ export class AuthService {
       UPDATE otp_challenges SET attempts = attempts + 1
       WHERE id = (
         SELECT id FROM otp_challenges
-        WHERE phone = ${cmd.phone} AND consumed_at IS NULL AND expires_at > now()
+        WHERE phone = ${cmd.phone} AND purpose = 'LOGIN' AND consumed_at IS NULL AND expires_at > now()
         ORDER BY created_at DESC LIMIT 1
       ) AND attempts < ${this.env.OTP_MAX_ATTEMPTS}
       RETURNING id, code_hash, attempts`;
@@ -192,6 +201,59 @@ export class AuthService {
 
     const tokens = await this.createSession(user.id, user.roles, meta, randomUUID());
     return { ...tokens, isNewUser: !existing };
+  }
+
+  /** Sends a step-up code to the account's own phone (never to a number from the request). */
+  async requestReauth(user: AuthUser, meta: ClientMeta = {}) {
+    const u = await this.prisma.db.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { phone: true },
+    });
+    return this.requestOtp(u.phone, meta, 'REAUTH');
+  }
+
+  /**
+   * Checks a step-up code (same attempt limits as login) and returns a 5-minute proof. A wrong code
+   * is 422, not 401: the caller is logged in, and 401 would make the app refresh its session.
+   */
+  async verifyReauth(user: AuthUser, code: string): Promise<ReauthTokenDto> {
+    const db = this.prisma.db;
+    const { phone } = await db.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { phone: true },
+    });
+    const reserved = await db.$queryRaw<Array<{ id: string; code_hash: string }>>`
+      UPDATE otp_challenges SET attempts = attempts + 1
+      WHERE id = (
+        SELECT id FROM otp_challenges
+        WHERE phone = ${phone} AND purpose = 'REAUTH' AND consumed_at IS NULL AND expires_at > now()
+        ORDER BY created_at DESC LIMIT 1
+      ) AND attempts < ${this.env.OTP_MAX_ATTEMPTS}
+      RETURNING id, code_hash`;
+    const challenge = reserved[0];
+    if (!challenge)
+      throw new AppError(
+        'AUTH_OTP_EXPIRED',
+        'Código expirado ou bloqueado. Peça um novo código.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    if (!safeEqualHex(challenge.code_hash, this.otpHash(phone, code)))
+      throw new AppError(
+        'AUTH_INVALID_OTP',
+        'Código incorreto. Confira e tente de novo.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    const consumed = await db.otpChallenge.updateMany({
+      where: { id: challenge.id, consumedAt: null, expiresAt: { gt: new Date() } },
+      data: { consumedAt: new Date() },
+    });
+    if (consumed.count !== 1)
+      throw new AppError(
+        'AUTH_OTP_EXPIRED',
+        'Código expirado. Peça um novo código.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    return { reauthToken: this.tokens.signReauth(user), expiresInSec: REAUTH_TTL_SEC };
   }
 
   private async createSession(

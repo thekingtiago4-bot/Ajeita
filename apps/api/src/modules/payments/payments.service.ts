@@ -18,6 +18,7 @@ import {
 import { Prisma } from '@ajeita/db';
 import { AppError } from '../../common/app-error.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CardsService } from './cards.service.js';
 import { LedgerService } from './ledger.service.js';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './payment.provider.js';
 
@@ -70,6 +71,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
+    private readonly cards: CardsService,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
   ) {}
 
@@ -91,7 +93,16 @@ export class PaymentsService {
    * Starts a payment. Pix: returns the open charge (the same one on a repeated tap) and waits for
    * the provider's webhook. Card: charged now; declined → 402 with a clear message.
    */
-  async charge(target: ChargeTarget, input: PaymentMethodInput): Promise<PaymentRow> {
+  async charge(
+    target: ChargeTarget,
+    input: PaymentMethodInput,
+    payerId: string,
+  ): Promise<PaymentRow> {
+    // Saved card → the provider's reusable reference (only the payer's own cards).
+    const cardToken =
+      input.method === 'CARD' && input.savedCardId
+        ? await this.cards.tokenFor(payerId, input.savedCardId)
+        : input.cardToken;
     const existing = await this.prisma.db.$transaction(async (tx) => {
       await this.lock(tx, target.bookingId);
       await this.expireStale(tx, target.bookingId);
@@ -170,7 +181,7 @@ export class PaymentsService {
       result = await this.provider.chargeCard({
         amountCents: p.amountCents,
         idempotencyKey: p.idempotencyKey,
-        cardToken: input.cardToken ?? '',
+        cardToken: cardToken ?? '',
         description: target.description,
       });
     } catch (e) {
@@ -203,6 +214,13 @@ export class PaymentsService {
       brand: result.brand,
       last4: result.last4,
     });
+    // "Salvar este cartão": only after the card was accepted; failing to save never fails the payment.
+    if (input.saveCard && input.cardToken)
+      await this.cards
+        .save(payerId, { cardToken: input.cardToken, ...input.saveCard })
+        .catch((e: unknown) =>
+          this.log.warn(`could not save card for payment ${p.id}: ${String(e)}`),
+        );
     return this.prisma.db.payment.findUniqueOrThrow({ where: { id: p.id } });
   }
 
