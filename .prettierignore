@@ -7,3 +7,7 @@ docs/screens
 **/next-env.d.ts
 **/out
 site
+
+# generated marketing files
+marketing/kit/index.html
+marketing/src/icons.json

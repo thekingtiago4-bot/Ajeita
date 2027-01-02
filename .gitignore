@@ -19,3 +19,8 @@ packages/db/src/generated/
 .storage/
 site/
 out/
+
+# marketing kit render cache
+marketing/build/
+marketing/Ajeita-kit-pre-lancamento.zip
+marketing/kit/**/*.wav
